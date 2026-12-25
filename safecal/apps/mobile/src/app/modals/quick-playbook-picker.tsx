@@ -1,10 +1,14 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { router } from 'expo-router';
-import { AlertTriangle, ChevronRight } from 'lucide-react-native';
 import { useSafecal } from '@/store/SafecalStore';
+import {
+  ActionListRow,
+  PhaseBadge,
+  ScreenContainer,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { RADIUS, SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import { TYPOGRAPHY } from '@/theme/tokens';
 
 export default function QuickPlaybookPickerModal() {
   const { palette } = useTheme();
@@ -18,50 +22,21 @@ export default function QuickPlaybookPickerModal() {
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.canvas }}
-      contentContainerStyle={styles.content}
-    >
+    <ScreenContainer>
       <Text style={[TYPOGRAPHY.body, { color: palette.textSecondary }]}>
         Tap a scenario to launch high-contrast Incident Mode immediately (works offline).
       </Text>
-      <View style={styles.list}>
-        {playbooks.map((pb) => (
-          <Pressable
-            key={pb.slug}
-            onPress={() => launch(pb.slug)}
-            style={[
-              styles.row,
-              { backgroundColor: palette.card, borderColor: palette.border },
-            ]}
-          >
-            <AlertTriangle size={20} color={palette.emergency} />
-            <View style={{ flex: 1 }}>
-              <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-                {pb.title}
-              </Text>
-              <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
-                {pb.steps.length} timed steps
-              </Text>
-            </View>
-            <ChevronRight size={20} color={palette.textMuted} />
-          </Pressable>
-        ))}
-      </View>
-    </ScrollView>
+      {playbooks.map((pb) => (
+        <ActionListRow
+          key={pb.slug}
+          title={pb.title}
+          subtitle={`${pb.steps.length} timed steps · Offline`}
+          accentColor={palette.emergency}
+          onPress={() => launch(pb.slug)}
+          trailing={<PhaseBadge phase={pb.steps[0]?.phase ?? 'respond'} />}
+          showChevron
+        />
+      ))}
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { padding: SPACE[4], gap: SPACE[3] },
-  list: { gap: SPACE[2] },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE[3],
-    padding: SPACE[4],
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    minHeight: 60,
-  },
-});

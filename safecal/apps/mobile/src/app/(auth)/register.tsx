@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { router } from 'expo-router';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card } from '@/components/ui';
-import { useTheme } from '@/theme/ThemeProvider';
-import { RADIUS, SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import { Button, Card, InfoPanel, ScreenContainer, TextField } from '@/components/ui';
+import { SPACE } from '@/theme/tokens';
 
 export default function RegisterScreen() {
-  const { palette } = useTheme();
   const { signInDemo, completeOnboarding, onboardingDone } = useSafecal();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const handleRegister = () => {
-    signInDemo(name.trim() || 'Household Owner', email.trim() || 'family@example.com');
+    const trimmedEmail = email.trim();
+    if (trimmedEmail && !trimmedEmail.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    signInDemo(name.trim() || 'Household Owner', trimmedEmail || 'family@example.com');
     if (!onboardingDone) {
       completeOnboarding({
         householdType: 'family',
@@ -28,49 +31,33 @@ export default function RegisterScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={[styles.scroll, { backgroundColor: palette.canvas }]}>
-      <Text style={[TYPOGRAPHY.body, { color: palette.textSecondary }]}>
-        Upgrading preserves every existing local event, supply item, and Vault entry.
-      </Text>
+    <ScreenContainer keyboardAware>
+      <InfoPanel
+        tone="safety"
+        message="Upgrading preserves every existing local event, supply item, and Vault entry."
+      />
 
-      <Card>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Display Name</Text>
-        <TextInput
+      <Card style={{ gap: SPACE[4] }}>
+        <TextField
+          label="Display Name"
           value={name}
           onChangeText={setName}
           placeholder="Maya Patel"
-          placeholderTextColor={palette.textMuted}
-          style={[
-            styles.input,
-            { color: palette.textPrimary, borderColor: palette.borderStrong, backgroundColor: palette.input },
-          ]}
         />
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Email</Text>
-        <TextInput
+        <TextField
+          label="Email"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(t) => {
+            setEmail(t);
+            setError(null);
+          }}
           placeholder="maya@example.com"
-          placeholderTextColor={palette.textMuted}
           autoCapitalize="none"
           keyboardType="email-address"
-          style={[
-            styles.input,
-            { color: palette.textPrimary, borderColor: palette.borderStrong, backgroundColor: palette.input },
-          ]}
+          errorText={error}
         />
         <Button label="Create Account & Keep Local Data" onPress={handleRegister} />
       </Card>
-    </ScrollView>
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: { padding: SPACE[5], gap: SPACE[4], flexGrow: 1 },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACE[3],
-    fontSize: 15,
-  },
-});

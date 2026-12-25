@@ -1,9 +1,15 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { router, Stack } from 'expo-router';
-import { Settings } from 'lucide-react-native';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card } from '@/components/ui';
+import {
+  ActionListRow,
+  Button,
+  EmptyState,
+  IconButton,
+  InfoPanel,
+  ScreenContainer,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
@@ -25,84 +31,91 @@ export default function NotificationsScreen() {
     }
   };
 
+  const unread = notifications.filter((n) => !n.read).length;
+
   return (
     <>
       <Stack.Screen
         options={{
           title: 'Notifications',
           headerRight: () => (
-            <Pressable
-              onPress={() => router.push('/settings/notifications')}
+            <IconButton
+              icon="settings"
               accessibilityLabel="Alert settings"
-              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Settings size={20} color={palette.textPrimary} />
-            </Pressable>
+              size={20}
+              onPress={() => router.push('/settings/notifications')}
+            />
           ),
         }}
       />
-      <ScrollView
-        style={{ backgroundColor: palette.canvas }}
-        contentContainerStyle={styles.content}
-      >
+      <ScreenContainer>
         {!notificationsEnabled && (
-          <Card style={{ backgroundColor: palette.warningSoft, borderColor: palette.warning }}>
-            <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.warning }]}>
-              Reminders are paused
-            </Text>
-            <Text style={[TYPOGRAPHY.caption, { color: palette.textPrimary }]}>
-              Turn on local alerts so upcoming safety checks and expirations notify you.
-            </Text>
-            <Button
-              label="Open Alert Settings"
-              variant="secondary"
-              onPress={() => router.push('/settings/notifications')}
-            />
-          </Card>
+          <InfoPanel
+            tone="warning"
+            title="Reminders are paused"
+            message="Turn on local alerts so upcoming safety checks and expirations notify you."
+            action={
+              <Button
+                label="Open Alert Settings"
+                variant="secondary"
+                size="sm"
+                onPress={() => router.push('/settings/notifications')}
+              />
+            }
+          />
         )}
 
         <View style={styles.rowBetween}>
           <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
-            {notifications.filter((n) => !n.read).length} unread
+            {unread} unread
           </Text>
-          <Pressable onPress={markAllNotificationsRead}>
-            <Text style={[TYPOGRAPHY.caption, { color: palette.primary }]}>
-              Mark all read
-            </Text>
-          </Pressable>
+          {unread > 0 && (
+            <Button
+              label="Mark all read"
+              variant="ghost"
+              size="sm"
+              fullWidth={false}
+              onPress={markAllNotificationsRead}
+            />
+          )}
         </View>
 
-        {notifications.map((n) => (
-          <Pressable key={n.id} onPress={() => openNotification(n.id, n.deepLinkUri)}>
-            <Card
-              style={{
-                borderLeftWidth: n.read ? 1 : 4,
-                borderLeftColor:
-                  n.category === 'critical'
+        {notifications.length === 0 ? (
+          <EmptyState
+            icon="bell"
+            title="No notifications yet"
+            message="Upcoming readiness reminders and incident updates will appear here."
+          />
+        ) : (
+          notifications.map((n) => (
+            <ActionListRow
+              key={n.id}
+              title={n.title}
+              subtitle={`${n.body} · ${n.category.toUpperCase()}`}
+              accentColor={
+                n.read
+                  ? undefined
+                  : n.category === 'critical'
                     ? palette.emergency
                     : n.category === 'expiring'
                       ? palette.warning
-                      : palette.primary,
-              }}
-            >
-              <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-                {n.title}
-              </Text>
-              <Text style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}>
-                {n.body}
-              </Text>
-              <Text style={[TYPOGRAPHY.badge, { color: palette.textMuted }]}>
-                {n.category.toUpperCase()} · {new Date(n.createdAtUtc).toLocaleTimeString()}
-              </Text>
-            </Card>
-          </Pressable>
-        ))}
-      </ScrollView>
+                      : palette.primary
+              }
+              onPress={() => openNotification(n.id, n.deepLinkUri)}
+              showChevron
+            />
+          ))
+        )}
+      </ScreenContainer>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { padding: SPACE[4], gap: SPACE[3] },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    minHeight: SPACE[8],
+  },
 });

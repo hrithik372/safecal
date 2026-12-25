@@ -1,15 +1,19 @@
 import React from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Linking, Text } from 'react-native';
 import { router } from 'expo-router';
-import { ChevronRight, Phone } from 'lucide-react-native';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card } from '@/components/ui';
+import {
+  ActionListRow,
+  Button,
+  InfoPanel,
+  ScreenContainer,
+  SectionHeader,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { RADIUS, SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 export default function HelpSupportScreen() {
-  const { palette } = useTheme();
   const { region } = useSafecal();
+  const { palette } = useTheme();
 
   const guides = [
     { topic: 'dnd', title: 'Bypassing Do Not Disturb (iOS & Android)' },
@@ -18,57 +22,38 @@ export default function HelpSupportScreen() {
   ];
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.canvas }}
-      contentContainerStyle={styles.content}
-    >
-      <Card style={{ backgroundColor: palette.emergencySoft, borderColor: palette.emergency }}>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.emergency }]}>
-          Safecal cannot dispatch emergency responders
-        </Text>
-        <Text style={[TYPOGRAPHY.caption, { color: palette.textPrimary }]}>
-          In life-threatening emergencies, call local emergency services immediately.
-        </Text>
-        <Button
-          label={`Call ${region.emergencyNumber}`}
-          variant="emergency"
-          icon={<Phone size={18} color="#FFFFFF" />}
-          onPress={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
-        />
-      </Card>
+    <ScreenContainer>
+      <InfoPanel
+        tone="emergency"
+        title="Safecal cannot dispatch emergency responders"
+        message="In life-threatening emergencies, call local emergency services immediately."
+        action={
+          <Button
+            label={`Call ${region.emergencyNumber}`}
+            variant="emergency"
+            leftIcon="phone"
+            onPress={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
+          />
+        }
+      />
 
-      <Text style={[TYPOGRAPHY.sectionTitle, { color: palette.textPrimary }]}>
-        Offline Self-Help Guides
-      </Text>
+      <SectionHeader title="Offline Self-Help Guides" />
       {guides.map((g) => (
-        <Pressable
+        <ActionListRow
           key={g.topic}
+          title={g.title}
+          accentColor={palette.primary}
           onPress={() => router.push(`/support/guide/${g.topic}`)}
-          style={[styles.row, { backgroundColor: palette.card, borderColor: palette.border }]}
-        >
-          <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary, flex: 1 }]}>
-            {g.title}
-          </Text>
-          <ChevronRight size={20} color={palette.textMuted} />
-        </Pressable>
+          showChevron
+        />
       ))}
 
       <Button
         label="Legal, Disclaimers & Playbook Sources"
         variant="secondary"
+        leftIcon="info"
         onPress={() => router.push('/support/legal')}
       />
-    </ScrollView>
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { padding: SPACE[4], gap: SPACE[3] },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: SPACE[4],
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-  },
-});

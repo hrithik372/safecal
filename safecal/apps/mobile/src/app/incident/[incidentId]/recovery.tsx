@@ -1,11 +1,15 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { CheckCircle2 } from 'lucide-react-native';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card, PhaseBadge } from '@/components/ui';
+import {
+  Button,
+  PhaseBadge,
+  ScreenContainer,
+  SuccessMessage,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import { TYPOGRAPHY } from '@/theme/tokens';
 
 export default function IncidentRecoveryScreen() {
   const { palette } = useTheme();
@@ -28,20 +32,11 @@ export default function IncidentRecoveryScreen() {
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.canvas }}
-      contentContainerStyle={styles.content}
-    >
-      <Card style={{ backgroundColor: palette.recoverySoft, borderColor: palette.recovery }}>
-        <CheckCircle2 size={28} color={palette.recovery} />
-        <Text style={[TYPOGRAPHY.screenTitle, { color: palette.textPrimary }]}>
-          Incident Resolved
-        </Text>
-        <Text style={[TYPOGRAPHY.body, { color: palette.textSecondary }]}>
-          {incident?.title ?? 'Emergency'} log saved offline ({completed}/{actions.length} steps
-          completed).
-        </Text>
-      </Card>
+    <ScreenContainer>
+      <SuccessMessage
+        title="Incident Resolved"
+        message={`${incident?.title ?? 'Emergency'} log saved offline (${completed}/${actions.length} steps completed).`}
+      />
 
       <PhaseBadge phase="recover" />
       <Text style={[TYPOGRAPHY.body, { color: palette.textSecondary }]}>
@@ -49,16 +44,16 @@ export default function IncidentRecoveryScreen() {
         safety checks, or insurance documentation.
       </Text>
 
-      <Button label="Schedule Recovery Follow-Up" onPress={scheduleRecoveryFollowUp} />
+      <Button
+        label="Schedule Recovery Follow-Up"
+        leftIcon="calendar"
+        onPress={scheduleRecoveryFollowUp}
+      />
       <Button
         label="Return to Home Dashboard"
         variant="secondary"
         onPress={() => router.replace('/(tabs)')}
       />
-    </ScrollView>
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { padding: SPACE[5], gap: SPACE[4] },
-});

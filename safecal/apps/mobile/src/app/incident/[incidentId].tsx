@@ -3,9 +3,7 @@ import {
   Alert,
   BackHandler,
   Linking,
-  Pressable,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,11 +11,20 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
-import { AlertTriangle, Check, Phone, Shield, X } from 'lucide-react-native';
 import { useSafecal } from '@/store/SafecalStore';
-import { Card, PhaseBadge } from '@/components/ui';
+import {
+  ActionListRow,
+  Button,
+  Card,
+  CrisisBar,
+  ErrorState,
+  IconButton,
+  PhaseBadge,
+  PriorityBadge,
+  ScreenContainer,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { RADIUS, SPACE, TOUCH_TARGET, TYPOGRAPHY } from '@/theme/tokens';
+import { MAX_FONT_SCALE, SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 function formatElapsed(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -65,10 +72,7 @@ export default function IncidentModeScreen() {
       'Choose whether to keep this emergency active in the background or resolve it.',
       [
         { text: 'Stay Here', style: 'cancel' },
-        {
-          text: 'Keep Active & Minimize',
-          onPress: () => router.replace('/(tabs)'),
-        },
+        { text: 'Keep Active & Minimize', onPress: () => router.replace('/(tabs)') },
         {
           text: 'Pause',
           onPress: () => {
@@ -99,24 +103,23 @@ export default function IncidentModeScreen() {
   if (!incident) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: incidentPalette.canvas }]}>
-        <View style={styles.empty}>
-          <Text style={[TYPOGRAPHY.sectionTitle, { color: incidentPalette.textPrimary }]}>
-            Incident not found
-          </Text>
-          <Pressable
-            onPress={() => router.replace('/(tabs)')}
-            style={[styles.primaryBtn, { backgroundColor: incidentPalette.primary }]}
-          >
-            <Text style={[TYPOGRAPHY.button, { color: incidentPalette.onPrimary }]}>
-              Return Home
-            </Text>
-          </Pressable>
-        </View>
+        <StatusBar style={incidentLightOverride ? 'dark' : 'light'} />
+        <ScreenContainer scroll={false} crisis contentStyle={styles.center}>
+          <ErrorState
+            crisis
+            title="Incident not found"
+            message="This incident record could not be loaded. Return home to start or view active plans."
+            retryLabel="Return Home"
+            onRetry={() => router.replace('/(tabs)')}
+          />
+        </ScreenContainer>
       </SafeAreaView>
     );
   }
 
-  const currentStep = actions.find((a) => a.state !== 'done' && a.state !== 'skipped') ?? actions[actions.length - 1];
+  const currentStep =
+    actions.find((a) => a.state !== 'done' && a.state !== 'skipped') ??
+    actions[actions.length - 1];
   const nextStep = currentStep
     ? actions.find((a) => a.sortOrder > currentStep.sortOrder && a.state !== 'done')
     : undefined;
@@ -126,36 +129,33 @@ export default function IncidentModeScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: incidentPalette.canvas }]}>
       <StatusBar style={incidentLightOverride ? 'dark' : 'light'} />
 
-      {/* Top Crisis Status Bar */}
       <View style={styles.topBar}>
         <View style={{ flex: 1 }}>
           <Text
-            style={[
-              TYPOGRAPHY.badge,
-              { color: incidentPalette.emergency },
-            ]}
+            maxFontSizeMultiplier={1.4}
+            numberOfLines={1}
+            style={[TYPOGRAPHY.badge, { color: incidentPalette.emergency }]}
           >
             {incident.title.toUpperCase()} · STEP {currentStep?.sortOrder ?? 1} OF {actions.length}
           </Text>
           <Text
-            style={[
-              TYPOGRAPHY.timer,
-              { color: incidentPalette.textPrimary, fontVariant: ['tabular-nums'] },
-            ]}
+            maxFontSizeMultiplier={1.4}
+            style={[TYPOGRAPHY.timer, { color: incidentPalette.textPrimary }]}
           >
             {elapsed}
           </Text>
         </View>
-        <Pressable
-          onPress={promptExit}
+        <IconButton
+          icon="x"
+          crisis
           accessibilityLabel="Exit Incident Mode"
-          style={[styles.exitBtn, { backgroundColor: incidentPalette.elevated, borderColor: incidentPalette.border }]}
-        >
-          <X size={20} color={incidentPalette.textPrimary} />
-        </Pressable>
+          backgroundColor={incidentPalette.elevated}
+          borderColor={incidentPalette.border}
+          onPress={promptExit}
+        />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScreenContainer crisis bottomPadding={SPACE[6]}>
         {currentStep ? (
           <Card
             crisis
@@ -165,14 +165,21 @@ export default function IncidentModeScreen() {
               gap: SPACE[4],
             }}
           >
-            <PhaseBadge phase={currentStep.phase} crisis />
-            <Text style={[TYPOGRAPHY.crisisTitle, { color: incidentPalette.textPrimary }]}>
+            <View style={styles.badgeRow}>
+              <PhaseBadge phase={currentStep.phase} crisis />
+              <PriorityBadge priority={currentStep.priority} crisis />
+            </View>
+            <Text
+              maxFontSizeMultiplier={1.5}
+              style={[TYPOGRAPHY.crisisTitle, { color: incidentPalette.textPrimary }]}
+            >
               {currentStep.title}
             </Text>
             <View style={{ gap: SPACE[2] }}>
               {currentStep.bullets.map((bullet, idx) => (
                 <Text
                   key={idx}
+                  maxFontSizeMultiplier={1.6}
                   style={[TYPOGRAPHY.bodyCrisis, { color: incidentPalette.textSecondary }]}
                 >
                   • {bullet}
@@ -180,7 +187,12 @@ export default function IncidentModeScreen() {
               ))}
             </View>
 
-            <Pressable
+            <Button
+              crisis
+              variant="success"
+              size="lg"
+              leftIcon="check"
+              label="MARK STEP DONE"
               onPress={() => {
                 updateActionState(currentStep.id, 'done');
                 const allWillBeDone = actions.every(
@@ -191,117 +203,64 @@ export default function IncidentModeScreen() {
                   router.replace(`/incident/${incident.id}/recovery`);
                 }
               }}
-              style={[
-                styles.primaryBtn,
-                { backgroundColor: incidentPalette.success },
-              ]}
-            >
-              <Check size={22} color="#0B0F14" strokeWidth={3} />
-              <Text style={[TYPOGRAPHY.button, { color: '#0B0F14', fontSize: 17, fontWeight: '700' }]}>
-                MARK STEP DONE
-              </Text>
-            </Pressable>
+            />
 
             <View style={styles.secondaryRow}>
-              <Pressable
+              <Button
+                crisis
+                size="md"
+                variant="outline"
+                label="Need Help"
+                fullWidth={false}
+                style={{ flex: 1, borderColor: incidentPalette.emergency }}
                 onPress={() => updateActionState(currentStep.id, 'blocked')}
-                style={[styles.secBtn, { borderColor: incidentPalette.emergency }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.emergency }]}>
-                  Need Help
-                </Text>
-              </Pressable>
-              <Pressable
+              />
+              <Button
+                crisis
+                size="md"
+                variant="secondary"
+                label="Defer 15m"
+                fullWidth={false}
+                style={{ flex: 1 }}
                 onPress={() => updateActionState(currentStep.id, 'deferred')}
-                style={[styles.secBtn, { borderColor: incidentPalette.borderStrong }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.textPrimary }]}>
-                  Defer 15m
-                </Text>
-              </Pressable>
-              <Pressable
+              />
+              <Button
+                crisis
+                size="md"
+                variant="ghost"
+                label="Skip"
+                fullWidth={false}
+                style={{ flex: 0.8 }}
                 onPress={() => updateActionState(currentStep.id, 'skipped')}
-                style={[styles.secBtn, { borderColor: incidentPalette.border }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.textSecondary }]}>
-                  Skip
-                </Text>
-              </Pressable>
+              />
             </View>
           </Card>
         ) : null}
 
         {nextStep && (
-          <Pressable onPress={() => router.push(`/checklist/${incident.id}`)}>
-            <Card crisis>
-              <View style={styles.nextRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[TYPOGRAPHY.badge, { color: incidentPalette.textMuted }]}>
-                    NEXT · STEP {nextStep.sortOrder}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.bodyStrong, { color: incidentPalette.textPrimary }]}>
-                    {nextStep.title}
-                  </Text>
-                </View>
-                <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.primary }]}>
-                  Full List →
-                </Text>
-              </View>
-            </Card>
-          </Pressable>
+          <ActionListRow
+            crisis
+            title={`Next: ${nextStep.title}`}
+            subtitle={`Step ${nextStep.sortOrder} · Tap for full timeline`}
+            onPress={() => router.push(`/checklist/${incident.id}`)}
+            showChevron
+          />
         )}
 
-        <Pressable
+        <Button
+          crisis
+          variant="ghost"
+          label={`View Complete Action Checklist (${actions.length} steps)`}
           onPress={() => router.push(`/checklist/${incident.id}`)}
-          style={styles.timelineLink}
-        >
-          <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.primary }]}>
-            View Complete Action Checklist ({actions.length} steps)
-          </Text>
-        </Pressable>
-      </ScrollView>
+        />
+      </ScreenContainer>
 
-      {/* Pinned 3-action Crisis Bottom Bar */}
-      <View
-        style={[
-          styles.crisisBar,
-          { backgroundColor: incidentPalette.card, borderTopColor: incidentPalette.border },
-        ]}
-      >
-        <Pressable
-          onPress={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
-          style={[styles.callBtn, { backgroundColor: incidentPalette.emergencyCall }]}
-        >
-          <Phone size={18} color="#FFFFFF" strokeWidth={2.5} />
-          <Text style={[TYPOGRAPHY.button, { color: '#FFFFFF', fontWeight: '700' }]}>
-            CALL {region.emergencyNumber}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.push('/modals/quick-vault')}
-          style={[
-            styles.utilBtn,
-            { backgroundColor: incidentPalette.elevated, borderColor: incidentPalette.border },
-          ]}
-        >
-          <Shield size={16} color={incidentPalette.textPrimary} />
-          <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.textPrimary }]}>
-            Contacts
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.push('/modals/quick-vault?kind=utility')}
-          style={[
-            styles.utilBtn,
-            { backgroundColor: incidentPalette.elevated, borderColor: incidentPalette.border },
-          ]}
-        >
-          <AlertTriangle size={16} color={incidentPalette.warning} />
-          <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.textPrimary }]}>
-            Shut-offs
-          </Text>
-        </Pressable>
-      </View>
+      <CrisisBar
+        emergencyNumber={region.emergencyNumber}
+        onCallEmergency={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
+        onOpenContacts={() => router.push('/modals/quick-vault')}
+        onOpenShutoffs={() => router.push('/modals/quick-vault?kind=utility')}
+      />
     </SafeAreaView>
   );
 }
@@ -316,60 +275,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACE[2],
     gap: SPACE[3],
   },
-  exitBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scroll: { padding: SPACE[4], gap: SPACE[4] },
-  primaryBtn: {
-    minHeight: TOUCH_TARGET.crisisPrimary,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACE[2],
-  },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2], flexWrap: 'wrap' },
   secondaryRow: { flexDirection: 'row', gap: SPACE[2] },
-  secBtn: {
-    flex: 1,
-    minHeight: TOUCH_TARGET.min,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nextRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3] },
-  timelineLink: { alignItems: 'center', paddingVertical: SPACE[2] },
-  crisisBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE[2],
-    padding: SPACE[3],
-    paddingBottom: SPACE[4],
-    borderTopWidth: 1,
-    minHeight: TOUCH_TARGET.crisisBar,
-  },
-  callBtn: {
-    flex: 2,
-    minHeight: 52,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  utilBtn: {
-    flex: 1,
-    minHeight: 52,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: SPACE[4], padding: SPACE[5] },
+  center: { justifyContent: 'center' },
 });

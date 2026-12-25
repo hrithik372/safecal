@@ -1,18 +1,28 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { router } from 'expo-router';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card, OfflinePill } from '@/components/ui';
-import { useTheme } from '@/theme/ThemeProvider';
-import { RADIUS, SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import {
+  Button,
+  Card,
+  InfoPanel,
+  OfflinePill,
+  ScreenContainer,
+  TextField,
+} from '@/components/ui';
+import { SPACE } from '@/theme/tokens';
 
 export default function LoginScreen() {
-  const { palette } = useTheme();
   const { signInDemo, completeOnboarding, onboardingDone } = useSafecal();
   const [email, setEmail] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const handleSignIn = () => {
-    signInDemo('Household Member', email.trim() || 'family@example.com');
+    const trimmed = email.trim();
+    if (trimmed && !trimmed.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    signInDemo('Household Member', trimmed || 'family@example.com');
     if (!onboardingDone) {
       completeOnboarding({
         householdType: 'family',
@@ -27,30 +37,25 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={[styles.scroll, { backgroundColor: palette.canvas }]}>
+    <ScreenContainer keyboardAware>
       <OfflinePill />
-      <Text style={[TYPOGRAPHY.body, { color: palette.textSecondary }]}>
-        Sign in to unlock cloud backups & Shared Circles (Phase 2). Your local Guest
-        data stays safely on this device.
-      </Text>
+      <InfoPanel
+        tone="info"
+        message="Sign in to unlock cloud backups & Shared Circles (Phase 2). Your local Guest data stays safely on this device."
+      />
 
-      <Card>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Email</Text>
-        <TextInput
+      <Card style={{ gap: SPACE[4] }}>
+        <TextField
+          label="Email"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(t) => {
+            setEmail(t);
+            setError(null);
+          }}
           placeholder="you@example.com"
-          placeholderTextColor={palette.textMuted}
           autoCapitalize="none"
           keyboardType="email-address"
-          style={[
-            styles.input,
-            {
-              color: palette.textPrimary,
-              borderColor: palette.borderStrong,
-              backgroundColor: palette.input,
-            },
-          ]}
+          errorText={error}
         />
         <Button label="Continue with Magic Link (Demo)" onPress={handleSignIn} />
       </Card>
@@ -65,17 +70,6 @@ export default function LoginScreen() {
         variant="outline"
         onPress={() => router.back()}
       />
-    </ScrollView>
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: { padding: SPACE[5], gap: SPACE[4], flexGrow: 1 },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACE[3],
-    fontSize: 15,
-  },
-});

@@ -1,10 +1,16 @@
 import React from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AlertTriangle, Phone } from 'lucide-react-native';
 import { getStarterPlaybookBySlug } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card, PhaseBadge } from '@/components/ui';
+import {
+  Button,
+  Card,
+  ErrorState,
+  InfoPanel,
+  PhaseBadge,
+  ScreenContainer,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
@@ -16,12 +22,14 @@ export default function GuidanceDetailScreen() {
 
   if (!playbook) {
     return (
-      <View style={[styles.empty, { backgroundColor: palette.canvas }]}>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-          Guidance playbook not found
-        </Text>
-        <Button label="Back to Library" onPress={() => router.back()} />
-      </View>
+      <ScreenContainer scroll={false} contentStyle={{ justifyContent: 'center' }}>
+        <ErrorState
+          title="Guidance playbook not found"
+          message="Return to the Guidance library to choose an offline playbook."
+          retryLabel="Back to Library"
+          onRetry={() => router.back()}
+        />
+      </ScreenContainer>
     );
   }
 
@@ -35,10 +43,7 @@ export default function GuidanceDetailScreen() {
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.canvas }}
-      contentContainerStyle={styles.content}
-    >
+    <ScreenContainer>
       <Text style={[TYPOGRAPHY.screenTitle, { color: palette.textPrimary }]}>
         {playbook.title}
       </Text>
@@ -46,33 +51,29 @@ export default function GuidanceDetailScreen() {
         Version {playbook.version} · Reviewed {playbook.reviewDate} · Available offline
       </Text>
 
-      <Card style={{ backgroundColor: palette.emergencySoft, borderColor: palette.emergency }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <AlertTriangle size={18} color={palette.emergency} />
-          <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.emergency }]}>
-            Safety Notice
-          </Text>
-        </View>
-        <Text style={[TYPOGRAPHY.caption, { color: palette.textPrimary }]}>
-          In life-threatening emergencies, call local emergency services ({region.emergencyNumber}) immediately.
-        </Text>
-      </Card>
+      <InfoPanel
+        tone="emergency"
+        title="Safety Notice"
+        message={`In life-threatening emergencies, call local emergency services (${region.emergencyNumber}) immediately.`}
+      />
 
       <View style={{ gap: SPACE[2] }}>
         <Button
           label="Activate Incident Mode Now"
           variant="emergency"
+          leftIcon="alertTriangle"
           onPress={() => activate('immediate')}
         />
         <Button
           label="Schedule as Timed Checklist"
           variant="outline"
+          leftIcon="calendar"
           onPress={() => activate('scheduled')}
         />
         <Button
           label={`Call ${region.emergencyNumber}`}
           variant="secondary"
-          icon={<Phone size={16} color={palette.textPrimary} />}
+          leftIcon="phone"
           onPress={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
         />
       </View>
@@ -99,12 +100,10 @@ export default function GuidanceDetailScreen() {
           ))}
         </Card>
       ))}
-    </ScrollView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { padding: SPACE[4], gap: SPACE[3], paddingBottom: SPACE[8] },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: SPACE[4] },
   stepHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

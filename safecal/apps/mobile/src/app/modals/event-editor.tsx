@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import type { Phase, Priority } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card } from '@/components/ui';
+import {
+  Button,
+  Card,
+  FilterChips,
+  ScreenContainer,
+  TextField,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { RADIUS, SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 export default function EventEditorModal() {
   const { palette } = useTheme();
@@ -32,118 +38,64 @@ export default function EventEditorModal() {
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.canvas }}
-      contentContainerStyle={styles.content}
-    >
-      <Card>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Title</Text>
-        <TextInput
+    <ScreenContainer keyboardAware>
+      <Card style={{ gap: SPACE[4] }}>
+        <TextField
+          label="Title"
+          required
           value={title}
           onChangeText={(t) => {
             setTitle(t);
             setError(null);
           }}
           placeholder="e.g., Check garage fire extinguisher"
-          placeholderTextColor={palette.textMuted}
-          style={[
-            styles.input,
-            {
-              color: palette.textPrimary,
-              borderColor: error ? palette.emergency : palette.borderStrong,
-              backgroundColor: palette.input,
-            },
-          ]}
+          errorText={error}
         />
-        {error && (
-          <Text style={[TYPOGRAPHY.caption, { color: palette.emergency }]}>{error}</Text>
-        )}
 
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Phase</Text>
-        <View style={styles.row}>
-          {(['prepare', 'respond', 'recover', 'expire'] as const).map((p) => (
-            <Pressable
-              key={p}
-              onPress={() => setPhase(p)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: phase === p ? palette.primary : palette.elevated,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  TYPOGRAPHY.badge,
-                  { color: phase === p ? palette.onPrimary : palette.textPrimary },
-                ]}
-              >
-                {p}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={{ gap: SPACE[2] }}>
+          <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Phase</Text>
+          <FilterChips
+            scrollable={false}
+            value={phase}
+            onChange={setPhase}
+            options={[
+              { id: 'prepare', label: 'Prepare' },
+              { id: 'respond', label: 'Respond' },
+              { id: 'recover', label: 'Recover' },
+              { id: 'expire', label: 'Expire' },
+            ]}
+          />
         </View>
 
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Priority</Text>
-        <View style={styles.row}>
-          {(['critical', 'high', 'normal'] as const).map((p) => (
-            <Pressable
-              key={p}
-              onPress={() => setPriority(p)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: priority === p ? palette.primary : palette.elevated,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  TYPOGRAPHY.badge,
-                  { color: priority === p ? palette.onPrimary : palette.textPrimary },
-                ]}
-              >
-                {p}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={{ gap: SPACE[2] }}>
+          <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Priority</Text>
+          <FilterChips
+            scrollable={false}
+            value={priority}
+            onChange={setPriority}
+            options={[
+              { id: 'critical', label: 'Critical' },
+              { id: 'high', label: 'High' },
+              { id: 'normal', label: 'Normal' },
+            ]}
+          />
         </View>
 
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Notes</Text>
-        <TextInput
+        <TextField
+          label="Notes"
           value={notes}
           onChangeText={setNotes}
           placeholder="Optional location or instructions"
-          placeholderTextColor={palette.textMuted}
           multiline
-          style={[
-            styles.input,
-            {
-              height: 88,
-              paddingTop: SPACE[3],
-              textAlignVertical: 'top',
-              color: palette.textPrimary,
-              borderColor: palette.borderStrong,
-              backgroundColor: palette.input,
-            },
-          ]}
+          helperText="Saved offline on this device."
         />
       </Card>
 
       <Button label="Save to Calendar" onPress={save} />
-    </ScrollView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { padding: SPACE[4], gap: SPACE[4] },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACE[3],
-    fontSize: 15,
-  },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2] },
-  chip: { paddingHorizontal: SPACE[3], paddingVertical: 8, borderRadius: RADIUS.full },
+  row: { flexDirection: 'row', gap: SPACE[2] },
 });

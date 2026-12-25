@@ -1,10 +1,17 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafecal } from '@/store/SafecalStore';
-import { Button, Card, PhaseBadge } from '@/components/ui';
+import {
+  Button,
+  Card,
+  ErrorState,
+  PhaseBadge,
+  PriorityBadge,
+  ScreenContainer,
+} from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import { TYPOGRAPHY } from '@/theme/tokens';
 
 export default function EventDetailsScreen() {
   const { palette } = useTheme();
@@ -14,23 +21,23 @@ export default function EventDetailsScreen() {
 
   if (!event) {
     return (
-      <View style={[styles.empty, { backgroundColor: palette.canvas }]}>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-          Event not found
-        </Text>
-        <Button label="Back to Calendar" variant="secondary" onPress={() => router.back()} />
-      </View>
+      <ScreenContainer scroll={false} contentStyle={{ justifyContent: 'center' }}>
+        <ErrorState
+          title="Event not found"
+          message="This event may have been removed or is unavailable."
+          retryLabel="Back to Calendar"
+          onRetry={() => router.back()}
+        />
+      </ScreenContainer>
     );
   }
 
   const done = event.status === 'done';
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.canvas }}
-      contentContainerStyle={styles.content}
-    >
+    <ScreenContainer>
       <PhaseBadge phase={event.phase} />
+      <PriorityBadge priority={event.priority} />
       <Text style={[TYPOGRAPHY.screenTitle, { color: palette.textPrimary }]}>
         {event.title}
       </Text>
@@ -41,8 +48,7 @@ export default function EventDetailsScreen() {
           {new Date(event.startAtUtc).toLocaleString()} ({event.timezoneIana})
         </Text>
         <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
-          {event.rrule ? `Recurrence: ${event.rrule}` : 'One-time event'} · Priority:{' '}
-          {event.priority.toUpperCase()}
+          {event.rrule ? `Recurrence: ${event.rrule}` : 'One-time event'}
         </Text>
         <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
           Reminders: {event.reminderOffsetsMin.map((m) => `${m}m before`).join(', ') || 'None'}
@@ -59,26 +65,24 @@ export default function EventDetailsScreen() {
       <Button
         label={done ? 'Reopen Action' : 'Mark Complete'}
         variant={done ? 'secondary' : 'success'}
+        leftIcon={done ? 'refresh' : 'check'}
         onPress={() => toggleEventDone(event.id)}
       />
       <Button
         label="Open Emergency Guidance"
         variant="outline"
+        leftIcon="bookOpen"
         onPress={() => router.push('/(tabs)/guidance')}
       />
       <Button
         label="Delete Event"
-        variant="secondary"
+        variant="ghost"
+        leftIcon="trash"
         onPress={() => {
           deleteEvent(event.id);
           router.back();
         }}
       />
-    </ScrollView>
+    </ScreenContainer>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { padding: SPACE[5], gap: SPACE[4] },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: SPACE[4], padding: SPACE[5] },
-});

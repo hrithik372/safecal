@@ -1,0 +1,19 @@
+{
+  "name": "safecal",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Safecal — Organize emergency calendar guidance and actions (offline-first monorepo)",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "services/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspace=@safecal/core",
+    "typecheck": "npm run typecheck --workspace=@safecal/core",
+    "build": "npm run build --workspace=@safecal/core"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

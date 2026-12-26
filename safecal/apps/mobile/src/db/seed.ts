@@ -126,16 +126,17 @@ export function seedDatabaseIfNeeded(
     if (isFreshInstall && shouldSeedSamples) {
       db.run(
         `INSERT INTO calendar_events (
-          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          id, circle_id, title, notes, category, phase, priority, start_at_utc, end_at_utc,
           timezone_iana, is_all_day, rrule, status, completed_at_utc,
-          source_supply_id, source_incident_id, reminder_offsets_json,
+          source_supply_id, source_incident_id, reminder_offsets_json, checklist_json,
           version_clock, updated_at_utc, deleted_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, 1, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, ?, 1, ?, NULL)`,
         [
           'evt-smoke',
           DEFAULT_CIRCLE_ID,
           'Test smoke & CO alarms',
           'Press test button on each floor and bedroom alarm.',
+          'fire_safety',
           'prepare',
           'critical',
           now + day * 2,
@@ -146,21 +147,26 @@ export function seedDatabaseIfNeeded(
           null,
           null,
           JSON.stringify([1440, 60]),
+          JSON.stringify([
+            { id: 'chk-smoke-1', text: 'Test hallway & bedroom alarms', done: false },
+            { id: 'chk-smoke-2', text: 'Check backup battery expiration', done: false },
+          ]),
           now,
         ],
       );
       db.run(
         `INSERT INTO calendar_events (
-          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          id, circle_id, title, notes, category, phase, priority, start_at_utc, end_at_utc,
           timezone_iana, is_all_day, rrule, status, completed_at_utc,
-          source_supply_id, source_incident_id, reminder_offsets_json,
+          source_supply_id, source_incident_id, reminder_offsets_json, checklist_json,
           version_clock, updated_at_utc, deleted_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, 1, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, ?, 1, ?, NULL)`,
         [
           'evt-water',
           DEFAULT_CIRCLE_ID,
           'Rotate stored drinking water',
           'Replace 6-month stored jugs in pantry closet.',
+          'general',
           'expire',
           'high',
           now + day * 5,
@@ -171,21 +177,26 @@ export function seedDatabaseIfNeeded(
           null,
           'sup-water',
           JSON.stringify([10080, 1440]),
+          JSON.stringify([
+            { id: 'chk-water-1', text: 'Check jug seals and clarity', done: false },
+            { id: 'chk-water-2', text: 'Label refill date on containers', done: false },
+          ]),
           now,
         ],
       );
       db.run(
         `INSERT INTO calendar_events (
-          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          id, circle_id, title, notes, category, phase, priority, start_at_utc, end_at_utc,
           timezone_iana, is_all_day, rrule, status, completed_at_utc,
-          source_supply_id, source_incident_id, reminder_offsets_json,
+          source_supply_id, source_incident_id, reminder_offsets_json, checklist_json,
           version_clock, updated_at_utc, deleted_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, NULL, ?, 1, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, NULL, ?, ?, 1, ?, NULL)`,
         [
           'evt-rally',
           DEFAULT_CIRCLE_ID,
           'Review family evacuation rally point',
           'Walk both exits from bedrooms to mailbox corner.',
+          'drills',
           'prepare',
           'high',
           now - day * 1,
@@ -195,6 +206,9 @@ export function seedDatabaseIfNeeded(
           'done',
           now - day * 1 + 600_000,
           JSON.stringify([1440]),
+          JSON.stringify([
+            { id: 'chk-rally-1', text: 'Walk two exits from each bedroom', done: true },
+          ]),
           now,
         ],
       );

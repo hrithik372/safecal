@@ -5,6 +5,7 @@ import { useSafecal } from '@/store/SafecalStore';
 import {
   Button,
   Card,
+  InfoPanel,
   ProgressBar,
   ScreenContainer,
   SuccessMessage,
@@ -15,7 +16,8 @@ import { TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens';
 
 export default function NotificationSettingsScreen() {
   const { palette } = useTheme();
-  const { notificationsEnabled, setNotificationsEnabled, scheduledAlarms } = useSafecal();
+  const { notificationsEnabled, setNotificationsEnabled, scheduledAlarms, reminderPlan } =
+    useSafecal();
   const [testSent, setTestSent] = useState(false);
 
   return (
@@ -48,8 +50,14 @@ export default function NotificationSettingsScreen() {
         </Text>
       </Card>
 
+      <InfoPanel
+        tone={reminderPlan.status === 'disabled_in_settings' ? 'warning' : 'info'}
+        title="Scheduling Status"
+        message={reminderPlan.explanation}
+      />
+
       {testSent && (
-        <SuccessMessage message="Test alert preview triggered successfully." />
+        <SuccessMessage message="Test alert preview triggered (native OS sound requires dev build with expo-notifications)." />
       )}
 
       <Button

@@ -9,6 +9,22 @@ export declare const ActionStateSchema: z.ZodEnum<["pending", "claimed", "done",
 export type ActionState = z.infer<typeof ActionStateSchema>;
 export declare const EventStatusSchema: z.ZodEnum<["pending", "done", "skipped"]>;
 export type EventStatus = z.infer<typeof EventStatusSchema>;
+export declare const EventCategorySchema: z.ZodEnum<["severe_weather", "flood_rain", "fire_safety", "medical", "power_outage", "personal_safety", "drills", "general"]>;
+export type EventCategory = z.infer<typeof EventCategorySchema>;
+export declare const EventChecklistItemSchema: z.ZodObject<{
+    id: z.ZodString;
+    text: z.ZodString;
+    done: z.ZodBoolean;
+}, "strip", z.ZodTypeAny, {
+    done: boolean;
+    id: string;
+    text: string;
+}, {
+    done: boolean;
+    id: string;
+    text: string;
+}>;
+export type EventChecklistItem = z.infer<typeof EventChecklistItemSchema>;
 export declare const PlaybookCategorySchema: z.ZodEnum<["weather", "utility", "home_safety", "natural_hazard", "medical", "preparedness"]>;
 export type PlaybookCategory = z.infer<typeof PlaybookCategorySchema>;
 export declare const DisclaimerLevelSchema: z.ZodEnum<["standard", "high", "critical"]>;
@@ -89,7 +105,7 @@ export declare const PlaybookTemplateSchema: z.ZodObject<{
     title: string;
     slug: string;
     version: number;
-    category: "weather" | "utility" | "home_safety" | "natural_hazard" | "medical" | "preparedness";
+    category: "medical" | "weather" | "utility" | "home_safety" | "natural_hazard" | "preparedness";
     anchorLabel: string;
     defaultMode: "scheduled" | "immediate";
     reviewDate: string;
@@ -109,7 +125,7 @@ export declare const PlaybookTemplateSchema: z.ZodObject<{
     title: string;
     slug: string;
     version: number;
-    category: "weather" | "utility" | "home_safety" | "natural_hazard" | "medical" | "preparedness";
+    category: "medical" | "weather" | "utility" | "home_safety" | "natural_hazard" | "preparedness";
     anchorLabel: string;
     defaultMode: "scheduled" | "immediate";
     reviewDate: string;
@@ -132,6 +148,7 @@ export declare const CalendarEventSchema: z.ZodObject<{
     circleId: z.ZodString;
     title: z.ZodString;
     notes: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    category: z.ZodDefault<z.ZodEnum<["severe_weather", "flood_rain", "fire_safety", "medical", "power_outage", "personal_safety", "drills", "general"]>>;
     phase: z.ZodEnum<["prepare", "respond", "recover", "expire"]>;
     priority: z.ZodEnum<["critical", "high", "normal"]>;
     startAtUtc: z.ZodNumber;
@@ -144,15 +161,29 @@ export declare const CalendarEventSchema: z.ZodObject<{
     sourceSupplyId: z.ZodDefault<z.ZodNullable<z.ZodString>>;
     sourceIncidentId: z.ZodDefault<z.ZodNullable<z.ZodString>>;
     reminderOffsetsMin: z.ZodDefault<z.ZodArray<z.ZodNumber, "many">>;
+    checklist: z.ZodDefault<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        text: z.ZodString;
+        done: z.ZodBoolean;
+    }, "strip", z.ZodTypeAny, {
+        done: boolean;
+        id: string;
+        text: string;
+    }, {
+        done: boolean;
+        id: string;
+        text: string;
+    }>, "many">>;
     versionClock: z.ZodDefault<z.ZodNumber>;
     updatedAtUtc: z.ZodNumber;
     deletedAtUtc: z.ZodDefault<z.ZodNullable<z.ZodNumber>>;
 }, "strip", z.ZodTypeAny, {
     status: "pending" | "done" | "skipped";
+    id: string;
     phase: "prepare" | "respond" | "recover" | "expire";
     priority: "critical" | "high" | "normal";
     title: string;
-    id: string;
+    category: "severe_weather" | "flood_rain" | "fire_safety" | "medical" | "power_outage" | "personal_safety" | "drills" | "general";
     circleId: string;
     notes: string | null;
     startAtUtc: number;
@@ -164,19 +195,25 @@ export declare const CalendarEventSchema: z.ZodObject<{
     sourceSupplyId: string | null;
     sourceIncidentId: string | null;
     reminderOffsetsMin: number[];
+    checklist: {
+        done: boolean;
+        id: string;
+        text: string;
+    }[];
     versionClock: number;
     updatedAtUtc: number;
     deletedAtUtc: number | null;
 }, {
+    id: string;
     phase: "prepare" | "respond" | "recover" | "expire";
     priority: "critical" | "high" | "normal";
     title: string;
-    id: string;
     circleId: string;
     startAtUtc: number;
     timezoneIana: string;
     updatedAtUtc: number;
     status?: "pending" | "done" | "skipped" | undefined;
+    category?: "severe_weather" | "flood_rain" | "fire_safety" | "medical" | "power_outage" | "personal_safety" | "drills" | "general" | undefined;
     notes?: string | null | undefined;
     endAtUtc?: number | null | undefined;
     isAllDay?: boolean | undefined;
@@ -185,6 +222,11 @@ export declare const CalendarEventSchema: z.ZodObject<{
     sourceSupplyId?: string | null | undefined;
     sourceIncidentId?: string | null | undefined;
     reminderOffsetsMin?: number[] | undefined;
+    checklist?: {
+        done: boolean;
+        id: string;
+        text: string;
+    }[] | undefined;
     versionClock?: number | undefined;
     deletedAtUtc?: number | null | undefined;
 }>;

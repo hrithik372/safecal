@@ -1,14 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  IOS_LOCAL_ALARM_CAP,
   STARTER_PLAYBOOKS,
   calculateReadinessScore,
   exportCalendarToICS,
   resolveRegionConfig,
-  selectAlarmsWithinCap,
   type ActionState,
-  type AlarmCandidate,
   type CalendarEvent,
+  type EventCategory,
+  type EventChecklistItem,
   type Incident,
   type IncidentAction,
   type Phase,
@@ -19,6 +18,7 @@ import {
   type RegionConfig,
   type SafecalErrorCode,
 } from '@safecal/core';
+import { buildReminderPlan, type ReminderPlan } from '@/services/reminders';
 import {
   DatabaseError,
   initializeSafecalDatabase,
@@ -111,6 +111,7 @@ interface SafecalContextValue extends StoreState {
   activeIncident: Incident | undefined;
   readiness: ReadinessResult;
   scheduledAlarms: RankedAlarm[];
+  reminderPlan: ReminderPlan;
   retryDatabaseInit: () => Promise<void>;
   resetCorruptedDatabase: () => Promise<void>;
   runDatabaseIntegrityCheck: () => IntegrityCheckResult | null;
@@ -141,12 +142,18 @@ interface SafecalContextValue extends StoreState {
   addEvent: (input: {
     title: string;
     notes?: string;
+    category?: EventCategory;
     phase: Phase;
     priority: Priority;
     startAtUtc: number;
+    endAtUtc?: number | null;
+    isAllDay?: boolean;
     rrule?: string | null;
+    reminderOffsetsMin?: number[];
+    checklist?: EventChecklistItem[];
   }) => string | null;
-  updateEvent: (event: CalendarEvent) => void;
+  updateEvent: (event: CalendarEvent) => boolean;
+  toggleEventChecklistItem: (eventId: string, itemId: string) => void;
   deleteEvent: (eventId: string) => void;
   restoreEvent: (eventId: string) => void;
   startPlaybookIncident: (
@@ -363,41 +370,17 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     });
   }, [state.events, state.supplies, state.vault]);
 
-  const scheduledAlarms = useMemo(() => {
-    const now = Date.now();
-    const candidates: AlarmCandidate[] = [];
-    for (const evt of state.events) {
-      if (evt.deletedAtUtc !== null || evt.status !== 'pending') continue;
-      for (const offset of evt.reminderOffsetsMin) {
-        candidates.push({
-          targetType: 'event',
-          targetId: `${evt.id}:${offset}`,
-          fireAtUtc: evt.startAtUtc - offset * 60_000,
-          phase: evt.phase,
-          priority: evt.priority,
-          isActiveIncident: false,
-          title: evt.title,
-          body: evt.notes ?? 'Upcoming Safecal action',
-          deepLinkUri: `safecal://event/${evt.id}`,
-        });
-      }
-    }
-    for (const action of state.incidentActions) {
-      if (action.state !== 'pending' && action.state !== 'deferred') continue;
-      candidates.push({
-        targetType: 'incident_action',
-        targetId: action.id,
-        fireAtUtc: action.deferredUntilUtc ?? action.dueAtUtc,
-        phase: action.phase,
-        priority: action.priority,
-        isActiveIncident: activeIncident?.id === action.incidentId,
-        title: action.title,
-        body: action.bullets[0] ?? 'Open Incident Mode',
-        deepLinkUri: `safecal://incident/${action.incidentId}`,
-      });
-    }
-    return selectAlarmsWithinCap(candidates, now, IOS_LOCAL_ALARM_CAP);
-  }, [state.events, state.incidentActions, activeIncident]);
+  const reminderPlan = useMemo(
+    () =>
+      buildReminderPlan({
+        events: state.events,
+        incidents: state.incidents,
+        incidentActions: state.incidentActions,
+        notificationsEnabled: state.notificationsEnabled,
+      }),
+    [state.events, state.incidents, state.incidentActions, state.notificationsEnabled],
+  );
+  const scheduledAlarms = reminderPlan.alarms;
 
   // Persist reconciled alarm metadata whenever alarm list changes and DB is ready.
   useEffect(() => {
@@ -485,24 +468,32 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     (input) => {
       const now = Date.now();
       const id = `sc-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const reminderOffsets =
+        input.reminderOffsetsMin !== undefined
+          ? [...new Set(input.reminderOffsetsMin)].sort((a, b) => b - a)
+          : input.priority === 'critical'
+            ? [60, 15]
+            : [1440, 60];
       const saved = runDbMutation((h) =>
         h.repository.upsertEvent({
           id,
           circleId: 'personal',
           title: input.title.trim(),
           notes: input.notes?.trim() || null,
+          category: input.category ?? 'general',
           phase: input.phase,
           priority: input.priority,
           startAtUtc: input.startAtUtc,
-          endAtUtc: input.startAtUtc + 1_800_000,
+          endAtUtc: input.endAtUtc ?? input.startAtUtc + 1_800_000,
           timezoneIana: getDeviceTz(),
-          isAllDay: false,
+          isAllDay: input.isAllDay ?? false,
           rrule: input.rrule ?? null,
           status: 'pending',
           completedAtUtc: null,
           sourceSupplyId: null,
           sourceIncidentId: null,
-          reminderOffsetsMin: input.priority === 'critical' ? [60, 10] : [1440, 60],
+          reminderOffsetsMin: reminderOffsets,
+          checklist: input.checklist ?? [],
           versionClock: 1,
           updatedAtUtc: now,
           deletedAtUtc: null,
@@ -516,17 +507,40 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateEvent = useCallback(
-    (event: CalendarEvent) => {
+    (event: CalendarEvent): boolean => {
       const saved = runDbMutation((h) =>
         h.repository.upsertEvent({
           ...event,
+          reminderOffsetsMin: [...new Set(event.reminderOffsetsMin)].sort((a, b) => b - a),
           versionClock: event.versionClock + 1,
+          updatedAtUtc: Date.now(),
+        }),
+      );
+      if (!saved) return false;
+      refreshSnapshot();
+      return true;
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const toggleEventChecklistItem = useCallback(
+    (eventId: string, itemId: string) => {
+      const target = state.events.find((e) => e.id === eventId);
+      if (!target) return;
+      const nextChecklist = target.checklist.map((item) =>
+        item.id === itemId ? { ...item, done: !item.done } : item,
+      );
+      const saved = runDbMutation((h) =>
+        h.repository.upsertEvent({
+          ...target,
+          checklist: nextChecklist,
+          versionClock: target.versionClock + 1,
           updatedAtUtc: Date.now(),
         }),
       );
       if (saved) refreshSnapshot();
     },
-    [refreshSnapshot, runDbMutation],
+    [refreshSnapshot, runDbMutation, state.events],
   );
 
   const deleteEvent = useCallback(
@@ -735,6 +749,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       activeIncident,
       readiness,
       scheduledAlarms,
+      reminderPlan,
       retryDatabaseInit: initialize,
       resetCorruptedDatabase,
       runDatabaseIntegrityCheck,
@@ -762,6 +777,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       toggleEventDone,
       addEvent,
       updateEvent,
+      toggleEventChecklistItem,
       deleteEvent,
       restoreEvent,
       startPlaybookIncident,
@@ -787,6 +803,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       activeIncident,
       readiness,
       scheduledAlarms,
+      reminderPlan,
       initialize,
       resetCorruptedDatabase,
       runDatabaseIntegrityCheck,
@@ -797,6 +814,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       toggleEventDone,
       addEvent,
       updateEvent,
+      toggleEventChecklistItem,
       deleteEvent,
       restoreEvent,
       startPlaybookIncident,

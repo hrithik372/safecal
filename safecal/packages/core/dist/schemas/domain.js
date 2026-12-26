@@ -19,6 +19,21 @@ export const ActionStateSchema = z.enum([
     'deferred',
 ]);
 export const EventStatusSchema = z.enum(['pending', 'done', 'skipped']);
+export const EventCategorySchema = z.enum([
+    'severe_weather',
+    'flood_rain',
+    'fire_safety',
+    'medical',
+    'power_outage',
+    'personal_safety',
+    'drills',
+    'general',
+]);
+export const EventChecklistItemSchema = z.object({
+    id: z.string().min(1),
+    text: z.string().min(1).max(200),
+    done: z.boolean(),
+});
 export const PlaybookCategorySchema = z.enum([
     'weather',
     'utility',
@@ -55,6 +70,7 @@ export const CalendarEventSchema = z.object({
     circleId: z.string().min(1),
     title: z.string().min(1).max(160),
     notes: z.string().nullable().default(null),
+    category: EventCategorySchema.default('general'),
     phase: PhaseSchema,
     priority: PrioritySchema,
     startAtUtc: z.number().int(),
@@ -67,6 +83,7 @@ export const CalendarEventSchema = z.object({
     sourceSupplyId: z.string().nullable().default(null),
     sourceIncidentId: z.string().nullable().default(null),
     reminderOffsetsMin: z.array(z.number().int().nonnegative()).default([]),
+    checklist: z.array(EventChecklistItemSchema).default([]),
     versionClock: z.number().int().nonnegative().default(1),
     updatedAtUtc: z.number().int(),
     deletedAtUtc: z.number().int().nullable().default(null),

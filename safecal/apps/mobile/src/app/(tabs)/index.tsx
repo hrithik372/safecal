@@ -10,11 +10,11 @@ import {
   IconButton,
   MetricPill,
   OfflinePill,
-  PhaseBadge,
   ProgressBar,
   ScreenContainer,
   SectionHeader,
 } from '@/components/ui';
+import { EmergencyEventRow } from '@/features/calendar/EventRow';
 import { useTheme } from '@/theme/ThemeProvider';
 import { MAX_FONT_SCALE, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens';
 
@@ -34,15 +34,6 @@ export default function HomeDashboardScreen() {
     .filter((e) => e.deletedAtUtc === null)
     .sort((a, b) => a.startAtUtc - b.startAtUtc)
     .slice(0, 5);
-
-  const accentForPhase = (phase: string) =>
-    phase === 'respond'
-      ? palette.emergency
-      : phase === 'recover'
-        ? palette.recovery
-        : phase === 'expire'
-          ? palette.warning
-          : palette.primary;
 
   return (
     <>
@@ -159,15 +150,12 @@ export default function HomeDashboardScreen() {
         ) : (
           <View style={styles.list}>
             {visibleEvents.map((evt) => (
-              <ActionListRow
+              <EmergencyEventRow
                 key={evt.id}
-                title={evt.title}
-                subtitle={`${new Date(evt.startAtUtc).toLocaleDateString()} · ${evt.timezoneIana}`}
-                accentColor={accentForPhase(evt.phase)}
-                checked={evt.status === 'done'}
-                onToggleCheck={() => toggleEventDone(evt.id)}
+                event={evt}
+                showDate
+                onToggleDone={() => toggleEventDone(evt.id)}
                 onPress={() => router.push(`/event/${evt.id}`)}
-                trailing={<PhaseBadge phase={evt.phase} />}
               />
             ))}
           </View>

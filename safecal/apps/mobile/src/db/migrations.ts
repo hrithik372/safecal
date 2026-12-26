@@ -54,6 +54,13 @@ CREATE INDEX IF NOT EXISTS idx_incidents_circle_updated
   ON incidents(circle_id, deleted_at_utc, updated_at_utc);
 `;
 
+const MIGRATION_V3_SQL = `
+ALTER TABLE calendar_events ADD COLUMN category TEXT NOT NULL DEFAULT 'general';
+ALTER TABLE calendar_events ADD COLUMN checklist_json TEXT NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS idx_events_category
+  ON calendar_events(circle_id, category, deleted_at_utc);
+`;
+
 export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
   {
     version: 1,
@@ -66,6 +73,12 @@ export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
     name: '002_profile_notifications_and_prefs',
     sql: MIGRATION_V2_SQL,
     checksum: computeSqlChecksum(MIGRATION_V2_SQL),
+  },
+  {
+    version: 3,
+    name: '003_calendar_categories_and_checklists',
+    sql: MIGRATION_V3_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V3_SQL),
   },
 ];
 

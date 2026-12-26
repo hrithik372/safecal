@@ -5,6 +5,8 @@ import {
   type ActionLogEventType,
   type ActionState,
   type CalendarEvent,
+  type EventCategory,
+  type EventChecklistItem,
   type EventStatus,
   type Incident,
   type IncidentAction,
@@ -236,6 +238,7 @@ export function createSafecalRepository(
       circleId: String(row['circle_id']),
       title: String(row['title']),
       notes: row['notes'] == null ? null : String(row['notes']),
+      category: String(row['category'] ?? 'general') as EventCategory,
       phase: String(row['phase']) as Phase,
       priority: String(row['priority']) as Priority,
       startAtUtc: Number(row['start_at_utc']),
@@ -252,6 +255,10 @@ export function createSafecalRepository(
         row['source_incident_id'] == null ? null : String(row['source_incident_id']),
       reminderOffsetsMin: parseJsonSafe<number[]>(
         String(row['reminder_offsets_json'] ?? '[]'),
+        [],
+      ),
+      checklist: parseJsonSafe<EventChecklistItem[]>(
+        String(row['checklist_json'] ?? '[]'),
         [],
       ),
       versionClock: Number(row['version_clock'] ?? 1),
@@ -281,14 +288,15 @@ export function createSafecalRepository(
     return db.transaction(() => {
       db.run(
         `INSERT INTO calendar_events (
-          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          id, circle_id, title, notes, category, phase, priority, start_at_utc, end_at_utc,
           timezone_iana, is_all_day, rrule, status, completed_at_utc,
-          source_supply_id, source_incident_id, reminder_offsets_json,
+          source_supply_id, source_incident_id, reminder_offsets_json, checklist_json,
           version_clock, updated_at_utc, deleted_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           title = excluded.title,
           notes = excluded.notes,
+          category = excluded.category,
           phase = excluded.phase,
           priority = excluded.priority,
           start_at_utc = excluded.start_at_utc,
@@ -301,6 +309,7 @@ export function createSafecalRepository(
           source_supply_id = excluded.source_supply_id,
           source_incident_id = excluded.source_incident_id,
           reminder_offsets_json = excluded.reminder_offsets_json,
+          checklist_json = excluded.checklist_json,
           version_clock = excluded.version_clock,
           updated_at_utc = excluded.updated_at_utc,
           deleted_at_utc = excluded.deleted_at_utc`,
@@ -309,6 +318,7 @@ export function createSafecalRepository(
           validated.circleId,
           validated.title,
           validated.notes,
+          validated.category,
           validated.phase,
           validated.priority,
           validated.startAtUtc,
@@ -321,6 +331,7 @@ export function createSafecalRepository(
           validated.sourceSupplyId,
           validated.sourceIncidentId,
           JSON.stringify(validated.reminderOffsetsMin),
+          JSON.stringify(validated.checklist),
           validated.versionClock,
           validated.updatedAtUtc,
           validated.deletedAtUtc,

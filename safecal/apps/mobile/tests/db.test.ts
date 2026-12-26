@@ -183,14 +183,14 @@ describe('Migrations & idempotent seeding', () => {
     const db = createNodeSqliteExecutor(':memory:');
     try {
       const first = runMigrations(db, SAFECAL_MIGRATIONS, 1000);
-      expect(first.appliedVersions).toEqual([1, 2]);
+      expect(first.appliedVersions).toEqual([1, 2, 3]);
       expect(first.currentVersion).toBe(LATEST_SCHEMA_VERSION);
-      expect(getCurrentSchemaVersion(db)).toBe(2);
+      expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
       // Re-running is a no-op
       const second = runMigrations(db, SAFECAL_MIGRATIONS, 2000);
       expect(second.appliedVersions).toEqual([]);
-      expect(second.currentVersion).toBe(2);
+      expect(second.currentVersion).toBe(LATEST_SCHEMA_VERSION);
 
       // Tampered checksum throws DB_MIGRATION_FAILED
       const tampered = SAFECAL_MIGRATIONS.map((m) =>
@@ -210,12 +210,12 @@ describe('Migrations & idempotent seeding', () => {
         CREATE TABLE temp_should_rollback (id TEXT PRIMARY KEY);
         INVALID SQL SYNTAX HERE;
       `;
-      const withBrokenV3 = [
+      const withBrokenV4 = [
         ...SAFECAL_MIGRATIONS,
-        { version: 3, name: '003_broken', sql: badSql, checksum: computeSqlChecksum(badSql) },
+        { version: 4, name: '004_broken', sql: badSql, checksum: computeSqlChecksum(badSql) },
       ];
-      expect(() => runMigrations(db, withBrokenV3, 2000)).toThrow(DatabaseError);
-      expect(getCurrentSchemaVersion(db)).toBe(2);
+      expect(() => runMigrations(db, withBrokenV4, 2000)).toThrow(DatabaseError);
+      expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
       const leaked = db.getFirst<{ name: string }>(
         `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'temp_should_rollback'`,
@@ -290,6 +290,7 @@ describe('Full CRUD persistence across simulated app restart', () => {
         circleId: 'personal',
         title: 'Inspect generator fuel stabilizer',
         notes: 'Check shed shelf A',
+        category: 'power_outage',
         phase: 'prepare',
         priority: 'critical',
         startAtUtc: now + 86_400_000,
@@ -302,6 +303,7 @@ describe('Full CRUD persistence across simulated app restart', () => {
         sourceSupplyId: null,
         sourceIncidentId: null,
         reminderOffsetsMin: [1440, 60],
+        checklist: [],
         versionClock: 1,
         updatedAtUtc: now,
         deletedAtUtc: null,

@@ -27,13 +27,17 @@ export default function EventEditorModal() {
       setError('Enter a short title for this safety action.');
       return;
     }
-    addEvent({
+    const id = addEvent({
       title,
       notes,
       phase,
       priority,
       startAtUtc: Date.now() + 86_400_000,
     });
+    if (!id) {
+      setError('Could not save event to local storage. Please try again.');
+      return;
+    }
     router.back();
   };
 

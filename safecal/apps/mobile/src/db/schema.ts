@@ -1,6 +1,307 @@
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+
 /**
- * SQLite / SQLCipher DDL Contract (Sprint 2 will bind to Drizzle + op-sqlite).
- * All timestamps are UTC epoch milliseconds paired with IANA timezone strings.
+ * Drizzle ORM schema definitions for Safecal's encrypted SQLite/SQLCipher database.
+ * All timestamps are UTC epoch milliseconds paired with explicit IANA timezone strings.
+ *
+ * This file is the single source of truth for BOTH:
+ * - Drizzle ORM typed table definitions (used by `drizzle(opSqliteDb, { schema })`)
+ * - Initial v1 DDL SQL (`SAFECAL_SCHEMA_SQL`, kept for backwards compatibility)
+ */
+
+export const schemaMigrationsTable = sqliteTable('schema_migrations', {
+  version: integer('version').primaryKey(),
+  name: text('name').notNull(),
+  checksum: text('checksum').notNull(),
+  appliedAtUtc: integer('applied_at_utc').notNull(),
+});
+
+export const localSettingsTable = sqliteTable('local_settings', {
+  id: text('id').primaryKey(),
+  themeMode: text('theme_mode').notNull().default('system'),
+  incidentLightOverride: integer('incident_light_override').notNull().default(0),
+  regionCode: text('region_code').notNull().default('US'),
+  isGuest: integer('is_guest').notNull().default(1),
+  biometricVaultLock: integer('biometric_vault_lock').notNull().default(0),
+  onboardingDone: integer('onboarding_done').notNull().default(0),
+  lastAlarmReconcileUtc: integer('last_alarm_reconcile_utc'),
+  // Added in Migration v2: profile & notification preferences
+  displayName: text('display_name').notNull().default('Household Guest'),
+  email: text('email'),
+  householdType: text('household_type').notNull().default('family'),
+  selectedHazardsJson: text('selected_hazards_json').notNull().default('[]'),
+  notificationsEnabled: integer('notifications_enabled').notNull().default(1),
+  wakeLockEnabled: integer('wake_lock_enabled').notNull().default(1),
+  digestDayOfWeek: integer('digest_day_of_week').notNull().default(6),
+  digestHourLocal: integer('digest_hour_local').notNull().default(10),
+  quietHoursStart: text('quiet_hours_start'),
+  quietHoursEnd: text('quiet_hours_end'),
+  lastExportPreview: text('last_export_preview'),
+  updatedAtUtc: integer('updated_at_utc').notNull().default(0),
+});
+
+export const circlesTable = sqliteTable('circles', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull(),
+  regionCode: text('region_code').notNull(),
+  createdAtUtc: integer('created_at_utc').notNull(),
+  updatedAtUtc: integer('updated_at_utc').notNull(),
+  deletedAtUtc: integer('deleted_at_utc'),
+});
+
+export const calendarEventsTable = sqliteTable(
+  'calendar_events',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    notes: text('notes'),
+    phase: text('phase').notNull(),
+    priority: text('priority').notNull(),
+    startAtUtc: integer('start_at_utc').notNull(),
+    endAtUtc: integer('end_at_utc'),
+    timezoneIana: text('timezone_iana').notNull(),
+    isAllDay: integer('is_all_day').notNull().default(0),
+    rrule: text('rrule'),
+    status: text('status').notNull().default('pending'),
+    completedAtUtc: integer('completed_at_utc'),
+    sourceSupplyId: text('source_supply_id'),
+    sourceIncidentId: text('source_incident_id'),
+    reminderOffsetsJson: text('reminder_offsets_json').notNull().default('[]'),
+    versionClock: integer('version_clock').notNull().default(1),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [
+    index('idx_events_start').on(table.circleId, table.deletedAtUtc, table.startAtUtc),
+    index('idx_events_status').on(table.status, table.phase),
+  ],
+);
+
+export const playbooksTable = sqliteTable(
+  'playbooks',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id'),
+    slug: text('slug').notNull(),
+    version: integer('version').notNull(),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    anchorLabel: text('anchor_label').notNull(),
+    defaultMode: text('default_mode').notNull(),
+    disclaimerLevel: text('disclaimer_level').notNull(),
+    reviewDate: text('review_date').notNull(),
+    isSystemTemplate: integer('is_system_template').notNull().default(0),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [uniqueIndex('uniq_playbook_slug_ver').on(table.slug, table.version)],
+);
+
+export const playbookStepsTable = sqliteTable(
+  'playbook_steps',
+  {
+    id: text('id').primaryKey(),
+    playbookId: text('playbook_id')
+      .notNull()
+      .references(() => playbooksTable.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull(),
+    offsetMinutes: integer('offset_minutes').notNull(),
+    phase: text('phase').notNull(),
+    priority: text('priority').notNull(),
+    roleTag: text('role_tag').notNull(),
+    title: text('title').notNull(),
+    bulletsJson: text('bullets_json').notNull(),
+    isCritical: integer('is_critical').notNull().default(0),
+    escalationAfterMin: integer('escalation_after_min'),
+  },
+  (table) => [index('idx_steps_playbook').on(table.playbookId, table.sortOrder)],
+);
+
+export const incidentsTable = sqliteTable(
+  'incidents',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    sourcePlaybookId: text('source_playbook_id'),
+    playbookSlug: text('playbook_slug'),
+    playbookVersion: integer('playbook_version'),
+    title: text('title').notNull(),
+    state: text('state').notNull(),
+    anchorTimeUtc: integer('anchor_time_utc').notNull(),
+    timezoneIana: text('timezone_iana').notNull(),
+    startedAtUtc: integer('started_at_utc'),
+    resolvedAtUtc: integer('resolved_at_utc'),
+    versionClock: integer('version_clock').notNull().default(1),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [index('idx_incidents_state').on(table.state, table.anchorTimeUtc)],
+);
+
+export const incidentActionsTable = sqliteTable(
+  'incident_actions',
+  {
+    id: text('id').primaryKey(),
+    incidentId: text('incident_id')
+      .notNull()
+      .references(() => incidentsTable.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull(),
+    offsetMinutes: integer('offset_minutes').notNull(),
+    dueAtUtc: integer('due_at_utc').notNull(),
+    phase: text('phase').notNull(),
+    priority: text('priority').notNull(),
+    roleTag: text('role_tag').notNull(),
+    title: text('title').notNull(),
+    bulletsJson: text('bullets_json').notNull(),
+    isCritical: integer('is_critical').notNull().default(0),
+    escalationAfterMin: integer('escalation_after_min'),
+    state: text('state').notNull().default('pending'),
+    deferredUntilUtc: integer('deferred_until_utc'),
+    completedAtUtc: integer('completed_at_utc'),
+    note: text('note'),
+    versionClock: integer('version_clock').notNull().default(1),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+  },
+  (table) => [
+    index('idx_inc_actions_due').on(table.incidentId, table.sortOrder),
+    index('idx_inc_actions_state').on(table.state, table.dueAtUtc),
+  ],
+);
+
+export const actionEventLogTable = sqliteTable(
+  'action_event_log',
+  {
+    id: text('id').primaryKey(),
+    opId: text('op_id').notNull().unique(),
+    incidentActionId: text('incident_action_id')
+      .notNull()
+      .references(() => incidentActionsTable.id, { onDelete: 'cascade' }),
+    actorId: text('actor_id'),
+    eventType: text('event_type').notNull(),
+    payloadJson: text('payload_json'),
+    occurredAtUtc: integer('occurred_at_utc').notNull(),
+  },
+  (table) => [
+    index('idx_log_action').on(table.incidentActionId, table.occurredAtUtc),
+  ],
+);
+
+export const supplyItemsTable = sqliteTable(
+  'supply_items',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    category: text('category').notNull(),
+    quantity: integer('quantity').notNull().default(1),
+    unit: text('unit'),
+    expiresOn: text('expires_on').notNull(),
+    leadTimeDays: integer('lead_time_days').notNull().default(30),
+    locationNote: text('location_note'),
+    renewalEventId: text('renewal_event_id'),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [index('idx_supplies_expiry').on(table.circleId, table.expiresOn)],
+);
+
+export const vaultEntriesTable = sqliteTable(
+  'vault_entries',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    subtitle: text('subtitle'),
+    payloadJson: text('payload_json').notNull(),
+    photoLocalUri: text('photo_local_uri'),
+    isLocked: integer('is_locked').notNull().default(0),
+    sortOrder: integer('sort_order').notNull().default(0),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [index('idx_vault_kind').on(table.circleId, table.kind, table.sortOrder)],
+);
+
+export const notificationsTable = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    category: text('category').notNull(),
+    createdAtUtc: integer('created_at_utc').notNull(),
+    read: integer('read').notNull().default(0),
+    deepLinkUri: text('deep_link_uri').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [
+    index('idx_notifications_created').on(table.circleId, table.deletedAtUtc, table.createdAtUtc),
+  ],
+);
+
+export const scheduledAlarmsTable = sqliteTable('scheduled_alarms', {
+  alarmId: text('alarm_id').primaryKey(),
+  osNotificationId: text('os_notification_id').notNull(),
+  targetType: text('target_type').notNull(),
+  targetId: text('target_id').notNull(),
+  fireAtUtc: integer('fire_at_utc').notNull(),
+  priorityScore: integer('priority_score').notNull(),
+  channel: text('channel').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  deepLinkUri: text('deep_link_uri').notNull(),
+});
+
+export const outboxMutationsTable = sqliteTable('outbox_mutations', {
+  opId: text('op_id').primaryKey(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  operation: text('operation').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  createdAtUtc: integer('created_at_utc').notNull(),
+  retryCount: integer('retry_count').notNull().default(0),
+  lastError: text('last_error'),
+});
+
+export const drizzleSchema = {
+  schemaMigrationsTable,
+  localSettingsTable,
+  circlesTable,
+  calendarEventsTable,
+  playbooksTable,
+  playbookStepsTable,
+  incidentsTable,
+  incidentActionsTable,
+  actionEventLogTable,
+  supplyItemsTable,
+  vaultEntriesTable,
+  notificationsTable,
+  scheduledAlarmsTable,
+  outboxMutationsTable,
+};
+
+/**
+ * Legacy v1 DDL SQL preserved as Migration v1 baseline.
  */
 export const SAFECAL_SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;

@@ -17,12 +17,17 @@ export default function SettingsHubScreen() {
   const {
     palette,
     preference,
-    setPreference,
     incidentLightOverride,
-    setIncidentLightOverride,
   } = useTheme();
-  const { regionCode, setRegionCode, wakeLockEnabled, setWakeLockEnabled, scheduledAlarms } =
-    useSafecal();
+  const {
+    regionCode,
+    setRegionCode,
+    wakeLockEnabled,
+    setWakeLockEnabled,
+    scheduledAlarms,
+    setThemePreference,
+    setIncidentLightMode,
+  } = useSafecal();
 
   const regions = listSupportedRegions().slice(0, 6);
 
@@ -33,7 +38,7 @@ export default function SettingsHubScreen() {
         <FilterChips<ThemePreference>
           scrollable={false}
           value={preference}
-          onChange={setPreference}
+          onChange={setThemePreference}
           options={[
             { id: 'system', label: 'System' },
             { id: 'light', label: 'Light' },
@@ -44,7 +49,7 @@ export default function SettingsHubScreen() {
           label="Outdoor Incident Light Mode"
           description="Switches active Incident Mode to high-contrast light for bright sunlight."
           value={incidentLightOverride}
-          onValueChange={setIncidentLightOverride}
+          onValueChange={setIncidentLightMode}
         />
       </Card>
 

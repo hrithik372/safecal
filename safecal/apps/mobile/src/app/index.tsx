@@ -1,18 +1,28 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { ShieldCheck } from 'lucide-react-native';
+import { ErrorState, ScreenContainer } from '@/components/ui';
 import { useSafecal } from '@/store/SafecalStore';
 import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 /**
  * Splash / Boot Router:
- * Non-blocking offline-first initialization. Never waits for network.
+ * Opens the encrypted SQLCipher database locally before routing.
+ * Never waits for network connectivity.
  */
 export default function SplashBootScreen() {
-  const { onboardingDone, activeIncident } = useSafecal();
+  const {
+    dbStatus,
+    dbError,
+    onboardingDone,
+    activeIncident,
+    retryDatabaseInit,
+    resetCorruptedDatabase,
+  } = useSafecal();
 
   useEffect(() => {
+    if (dbStatus !== 'ready') return;
     const timer = setTimeout(() => {
       if (!onboardingDone) {
         router.replace('/(onboarding)/welcome');
@@ -21,9 +31,37 @@ export default function SplashBootScreen() {
       } else {
         router.replace('/(tabs)');
       }
-    }, 350);
+    }, 200);
     return () => clearTimeout(timer);
-  }, [onboardingDone, activeIncident]);
+  }, [dbStatus, onboardingDone, activeIncident]);
+
+  if (dbStatus === 'error' && dbError) {
+    return (
+      <ScreenContainer scroll={false} contentStyle={{ justifyContent: 'center' }}>
+        <ErrorState
+          title="Could Not Open Local Database"
+          message={`${dbError.message} (${dbError.code})`}
+          retryLabel="Retry Unlock"
+          onRetry={() => void retryDatabaseInit()}
+          secondaryLabel="Reset Local Database"
+          onSecondaryAction={() => {
+            Alert.alert(
+              'Reset Encrypted Database?',
+              'This permanently deletes unreadable local records and creates a new encrypted database.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Reset & Reinitialize',
+                  style: 'destructive',
+                  onPress: () => void resetCorruptedDatabase(),
+                },
+              ],
+            );
+          }}
+        />
+      </ScreenContainer>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -32,7 +70,9 @@ export default function SplashBootScreen() {
       </View>
       <Text style={[TYPOGRAPHY.display, styles.brand]}>Safecal</Text>
       <Text style={[TYPOGRAPHY.caption, styles.tagline]}>
-        Offline-ready emergency calendar
+        {dbStatus === 'initializing'
+          ? 'Unlocking encrypted local storage...'
+          : 'Offline-ready emergency calendar'}
       </Text>
     </View>
   );

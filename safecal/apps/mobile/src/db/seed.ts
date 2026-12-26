@@ -1,0 +1,360 @@
+import { STARTER_PLAYBOOKS } from '@safecal/core';
+import type { SqliteExecutor } from './adapter';
+
+export const DEFAULT_CIRCLE_ID = 'personal';
+export const DEFAULT_SETTINGS_ID = 'singleton';
+
+function getDeviceTz(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+/**
+ * Idempotent initial database seeding.
+ * Runs inside a single transaction so partial seeds can never happen.
+ * - Always ensures `local_settings`, default `personal` circle, and all 8 starter
+ *   playbooks + steps are persisted in SQLite.
+ * - Seeds starter sample events/supplies/vault/notifications ONLY on a truly fresh
+ *   household database (never overwrites or resurrects user-deleted data on restart).
+ */
+export function seedDatabaseIfNeeded(
+  db: SqliteExecutor,
+  options: { nowUtc?: number; timezoneIana?: string; seedStarterData?: boolean } = {},
+): { seededPlaybooks: number; seededFreshUserData: boolean } {
+  const now = options.nowUtc ?? Date.now();
+  const tz = options.timezoneIana ?? getDeviceTz();
+  const shouldSeedSamples = options.seedStarterData ?? true;
+  const day = 86_400_000;
+
+  return db.transaction(() => {
+    // 1. Default singleton settings
+    const existingSettings = db.getFirst<{ id: string }>(
+      `SELECT id FROM local_settings WHERE id = ?`,
+      [DEFAULT_SETTINGS_ID],
+    );
+    const isFreshInstall = existingSettings === null;
+
+    if (isFreshInstall) {
+      db.run(
+        `INSERT INTO local_settings (
+          id, theme_mode, incident_light_override, region_code, is_guest,
+          biometric_vault_lock, onboarding_done, last_alarm_reconcile_utc,
+          display_name, email, household_type, selected_hazards_json,
+          notifications_enabled, wake_lock_enabled, digest_day_of_week,
+          digest_hour_local, quiet_hours_start, quiet_hours_end,
+          last_export_preview, updated_at_utc
+        ) VALUES (?, 'system', 0, 'US', 1, 0, 0, NULL, ?, NULL, 'family', ?, 1, 1, 6, 10, NULL, NULL, NULL, ?)`,
+        [
+          DEFAULT_SETTINGS_ID,
+          'Household Guest',
+          JSON.stringify([
+            'severe-storm-hurricane',
+            'extended-power-outage',
+            'house-fire-evacuation',
+          ]),
+          now,
+        ],
+      );
+    }
+
+    // 2. Default local personal circle
+    db.run(
+      `INSERT OR IGNORE INTO circles (id, name, type, region_code, created_at_utc, updated_at_utc, deleted_at_utc)
+       VALUES (?, 'Household Safety Plan', 'personal', 'US', ?, ?, NULL)`,
+      [DEFAULT_CIRCLE_ID, now, now],
+    );
+
+    // 3. Persist all 8 starter playbooks + steps (upsert only if missing slug+version)
+    let seededPlaybooks = 0;
+    for (const pb of STARTER_PLAYBOOKS) {
+      const existingPb = db.getFirst<{ id: string }>(
+        `SELECT id FROM playbooks WHERE slug = ? AND version = ?`,
+        [pb.slug, pb.version],
+      );
+      if (existingPb) continue;
+
+      const playbookId = `tpl:${pb.slug}:v${pb.version}`;
+      db.run(
+        `INSERT INTO playbooks (
+          id, circle_id, slug, version, category, title, anchor_label,
+          default_mode, disclaimer_level, review_date, is_system_template,
+          updated_at_utc, deleted_at_utc
+        ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)`,
+        [
+          playbookId,
+          pb.slug,
+          pb.version,
+          pb.category,
+          pb.title,
+          pb.anchorLabel,
+          pb.defaultMode,
+          pb.disclaimerLevel,
+          pb.reviewDate,
+          now,
+        ],
+      );
+
+      for (const step of pb.steps) {
+        db.run(
+          `INSERT INTO playbook_steps (
+            id, playbook_id, sort_order, offset_minutes, phase, priority,
+            role_tag, title, bullets_json, is_critical, escalation_after_min
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            `${playbookId}:step:${step.order}`,
+            playbookId,
+            step.order,
+            step.offsetMinutes,
+            step.phase,
+            step.priority,
+            step.roleTag,
+            step.title,
+            JSON.stringify(step.bullets),
+            step.isCritical ? 1 : 0,
+            step.escalationAfterMin,
+          ],
+        );
+      }
+      seededPlaybooks += 1;
+    }
+
+    // 4. Seed helpful starter items only on first install
+    let seededFreshUserData = false;
+    if (isFreshInstall && shouldSeedSamples) {
+      db.run(
+        `INSERT INTO calendar_events (
+          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          timezone_iana, is_all_day, rrule, status, completed_at_utc,
+          source_supply_id, source_incident_id, reminder_offsets_json,
+          version_clock, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, 1, ?, NULL)`,
+        [
+          'evt-smoke',
+          DEFAULT_CIRCLE_ID,
+          'Test smoke & CO alarms',
+          'Press test button on each floor and bedroom alarm.',
+          'prepare',
+          'critical',
+          now + day * 2,
+          now + day * 2 + 1_800_000,
+          tz,
+          'FREQ=MONTHLY;INTERVAL=6',
+          'pending',
+          null,
+          null,
+          JSON.stringify([1440, 60]),
+          now,
+        ],
+      );
+      db.run(
+        `INSERT INTO calendar_events (
+          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          timezone_iana, is_all_day, rrule, status, completed_at_utc,
+          source_supply_id, source_incident_id, reminder_offsets_json,
+          version_clock, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, 1, ?, NULL)`,
+        [
+          'evt-water',
+          DEFAULT_CIRCLE_ID,
+          'Rotate stored drinking water',
+          'Replace 6-month stored jugs in pantry closet.',
+          'expire',
+          'high',
+          now + day * 5,
+          now + day * 5 + 1_800_000,
+          tz,
+          'FREQ=MONTHLY;INTERVAL=6',
+          'pending',
+          null,
+          'sup-water',
+          JSON.stringify([10080, 1440]),
+          now,
+        ],
+      );
+      db.run(
+        `INSERT INTO calendar_events (
+          id, circle_id, title, notes, phase, priority, start_at_utc, end_at_utc,
+          timezone_iana, is_all_day, rrule, status, completed_at_utc,
+          source_supply_id, source_incident_id, reminder_offsets_json,
+          version_clock, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, NULL, ?, 1, ?, NULL)`,
+        [
+          'evt-rally',
+          DEFAULT_CIRCLE_ID,
+          'Review family evacuation rally point',
+          'Walk both exits from bedrooms to mailbox corner.',
+          'prepare',
+          'high',
+          now - day * 1,
+          now - day * 1 + 1_200_000,
+          tz,
+          'FREQ=YEARLY',
+          'done',
+          now - day * 1 + 600_000,
+          JSON.stringify([1440]),
+          now,
+        ],
+      );
+
+      db.run(
+        `INSERT INTO supply_items (
+          id, circle_id, name, category, quantity, unit, expires_on,
+          lead_time_days, location_note, renewal_event_id, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        [
+          'sup-water',
+          DEFAULT_CIRCLE_ID,
+          'Emergency Drinking Water (12 gal)',
+          'Hydration',
+          12,
+          'gal',
+          '2027-01-12',
+          30,
+          'Hallway pantry bottom shelf',
+          'evt-water',
+          now,
+        ],
+      );
+      db.run(
+        `INSERT INTO supply_items (
+          id, circle_id, name, category, quantity, unit, expires_on,
+          lead_time_days, location_note, renewal_event_id, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+        [
+          'sup-ext',
+          DEFAULT_CIRCLE_ID,
+          'ABC Fire Extinguisher',
+          'Fire Safety',
+          2,
+          'unit',
+          '2029-06-01',
+          60,
+          'Kitchen & garage door wall',
+          now,
+        ],
+      );
+      db.run(
+        `INSERT INTO supply_items (
+          id, circle_id, name, category, quantity, unit, expires_on,
+          lead_time_days, location_note, renewal_event_id, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+        [
+          'sup-firstaid',
+          DEFAULT_CIRCLE_ID,
+          'Family First-Aid Kit',
+          'Medical',
+          1,
+          'kit',
+          '2027-08-20',
+          30,
+          'Upstairs linen closet',
+          now,
+        ],
+      );
+
+      const vaultSeeds = [
+        {
+          id: 'v-contact-1',
+          kind: 'contact',
+          title: 'Out-of-Area Family Contact',
+          subtitle: 'Primary check-in contact',
+          payload: {
+            detail: 'Text first during outages to preserve voice lines.',
+            phone: '+1-555-0142',
+          },
+          isLocked: 0,
+          sortOrder: 1,
+        },
+        {
+          id: 'v-rally-1',
+          kind: 'rally_point',
+          title: 'Front Corner Streetlamp',
+          subtitle: 'Primary Evacuation Rally Point',
+          payload: {
+            detail: 'Across driveway near oak tree — clear of fire truck access.',
+          },
+          isLocked: 0,
+          sortOrder: 2,
+        },
+        {
+          id: 'v-util-1',
+          kind: 'utility',
+          title: 'Main Water Shut-Off Valve',
+          subtitle: 'Basement north wall',
+          payload: {
+            detail: 'Turn red lever clockwise 90° until perpendicular to pipe.',
+          },
+          isLocked: 0,
+          sortOrder: 3,
+        },
+        {
+          id: 'v-med-1',
+          kind: 'medical',
+          title: 'Household Allergy & Rx Summary',
+          subtitle: 'Protected medical note',
+          payload: {
+            detail: 'Store exact allergies, dosages, and primary doctor number here.',
+          },
+          isLocked: 1,
+          sortOrder: 4,
+        },
+      ];
+
+      for (const v of vaultSeeds) {
+        db.run(
+          `INSERT INTO vault_entries (
+            id, circle_id, kind, title, subtitle, payload_json,
+            photo_local_uri, is_locked, sort_order, updated_at_utc, deleted_at_utc
+          ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)`,
+          [
+            v.id,
+            DEFAULT_CIRCLE_ID,
+            v.kind,
+            v.title,
+            v.subtitle,
+            JSON.stringify(v.payload),
+            v.isLocked,
+            v.sortOrder,
+            now,
+          ],
+        );
+      }
+
+      db.run(
+        `INSERT INTO notifications (
+          id, circle_id, title, body, category, created_at_utc, read, deep_link_uri, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
+        [
+          'n-1',
+          DEFAULT_CIRCLE_ID,
+          'Smoke & CO alarm check coming up',
+          'Scheduled in 2 days. Takes about 5 minutes.',
+          'digest',
+          now - 3_600_000,
+          'safecal://event/evt-smoke',
+        ],
+      );
+      db.run(
+        `INSERT INTO notifications (
+          id, circle_id, title, body, category, created_at_utc, read, deep_link_uri, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
+        [
+          'n-2',
+          DEFAULT_CIRCLE_ID,
+          'Emergency drinking water nearing rotation',
+          'Expires Jan 12, 2027 · Hallway pantry bottom shelf.',
+          'expiring',
+          now - 7_200_000,
+          'safecal://event/evt-water',
+        ],
+      );
+
+      seededFreshUserData = true;
+    }
+
+    return { seededPlaybooks, seededFreshUserData };
+  });
+}

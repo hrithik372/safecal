@@ -2,14 +2,14 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Tabs, router } from 'expo-router';
 import { EmergencyFab } from '@/components/EmergencyFab';
-import { ActiveIncidentIndicator, AppIcon, UndoSnackbar } from '@/components/ui';
+import { ActiveIncidentIndicator, AppIcon, InfoPanel, UndoSnackbar } from '@/components/ui';
 import { useSafecal } from '@/store/SafecalStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { SPACE, TOUCH_TARGET } from '@/theme/tokens';
 
 export default function TabsLayout() {
   const { palette } = useTheme();
-  const { activeIncident, undoBanner, dismissUndo } = useSafecal();
+  const { activeIncident, undoBanner, dismissUndo, writeError, clearWriteError } = useSafecal();
 
   return (
     <View style={styles.root}>
@@ -70,6 +70,24 @@ export default function TabsLayout() {
             title={activeIncident.title}
             statusLabel={activeIncident.state === 'paused' ? 'Paused Incident' : 'Active Incident'}
             onPress={() => router.push(`/incident/${activeIncident.id}`)}
+          />
+        </View>
+      )}
+
+      {writeError && (
+        <View style={[styles.floatingBar, { bottom: activeIncident ? 210 : 140 }]}>
+          <InfoPanel
+            tone="emergency"
+            title="Save failed"
+            message={writeError}
+            action={
+              <UndoSnackbar
+                message="Dismiss error notice"
+                actionLabel="OK"
+                onAction={clearWriteError}
+                onDismiss={clearWriteError}
+              />
+            }
           />
         </View>
       )}

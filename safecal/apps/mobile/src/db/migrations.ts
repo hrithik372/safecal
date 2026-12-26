@@ -1,0 +1,172 @@
+import type { SqliteExecutor } from './adapter';
+import { DatabaseError } from './errors';
+import { SAFECAL_SCHEMA_SQL } from './schema';
+
+export interface DbMigration {
+  version: number;
+  name: string;
+  sql: string;
+  checksum: string;
+}
+
+/**
+ * Deterministic lightweight FNV-1a hex checksum for migration drift detection.
+ * Pure JS so it works identically in Hermes, iOS, Android, and Node tests.
+ */
+export function computeSqlChecksum(sql: string): string {
+  const normalized = sql.replace(/\s+/g, ' ').trim();
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+const MIGRATION_V2_SQL = `
+ALTER TABLE local_settings ADD COLUMN display_name TEXT NOT NULL DEFAULT 'Household Guest';
+ALTER TABLE local_settings ADD COLUMN email TEXT;
+ALTER TABLE local_settings ADD COLUMN household_type TEXT NOT NULL DEFAULT 'family';
+ALTER TABLE local_settings ADD COLUMN selected_hazards_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE local_settings ADD COLUMN notifications_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN wake_lock_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN digest_day_of_week INTEGER NOT NULL DEFAULT 6;
+ALTER TABLE local_settings ADD COLUMN digest_hour_local INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE local_settings ADD COLUMN quiet_hours_start TEXT;
+ALTER TABLE local_settings ADD COLUMN quiet_hours_end TEXT;
+ALTER TABLE local_settings ADD COLUMN last_export_preview TEXT;
+ALTER TABLE local_settings ADD COLUMN updated_at_utc INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  category TEXT NOT NULL,
+  created_at_utc INTEGER NOT NULL,
+  read INTEGER NOT NULL DEFAULT 0,
+  deep_link_uri TEXT NOT NULL,
+  deleted_at_utc INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_created
+  ON notifications(circle_id, deleted_at_utc, created_at_utc);
+CREATE INDEX IF NOT EXISTS idx_incidents_circle_updated
+  ON incidents(circle_id, deleted_at_utc, updated_at_utc);
+`;
+
+export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
+  {
+    version: 1,
+    name: '001_initial_safecal_schema',
+    sql: SAFECAL_SCHEMA_SQL,
+    checksum: computeSqlChecksum(SAFECAL_SCHEMA_SQL),
+  },
+  {
+    version: 2,
+    name: '002_profile_notifications_and_prefs',
+    sql: MIGRATION_V2_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V2_SQL),
+  },
+];
+
+export const LATEST_SCHEMA_VERSION =
+  SAFECAL_MIGRATIONS[SAFECAL_MIGRATIONS.length - 1]?.version ?? 0;
+
+export interface MigrationResult {
+  appliedVersions: number[];
+  currentVersion: number;
+}
+
+/**
+ * Safely runs pending migrations in version order.
+ * - Tracks applied versions + checksums in `schema_migrations`.
+ * - Each migration executes inside an atomic transaction (rolls back on error).
+ * - Rejects tampered/mismatched checksums instead of silently mutating data.
+ */
+export function runMigrations(
+  db: SqliteExecutor,
+  migrations: readonly DbMigration[] = SAFECAL_MIGRATIONS,
+  nowUtc: number = Date.now(),
+): MigrationResult {
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        checksum TEXT NOT NULL,
+        applied_at_utc INTEGER NOT NULL
+      );
+    `);
+
+    const existingRows = db.getAll<{
+      version: number;
+      name: string;
+      checksum: string;
+    }>('SELECT version, name, checksum FROM schema_migrations ORDER BY version ASC');
+
+    const appliedMap = new Map<number, { name: string; checksum: string }>();
+    for (const row of existingRows) {
+      appliedMap.set(Number(row.version), {
+        name: String(row.name),
+        checksum: String(row.checksum),
+      });
+    }
+
+    const sorted = [...migrations].sort((a, b) => a.version - b.version);
+    const appliedVersions: number[] = [];
+
+    for (const migration of sorted) {
+      const prior = appliedMap.get(migration.version);
+      if (prior) {
+        if (prior.checksum !== migration.checksum) {
+          throw new DatabaseError({
+            code: 'DB_MIGRATION_FAILED',
+            coreCode: 'DB_MIGRATION_FAILED',
+            recoverable: false,
+            message: `Migration checksum mismatch for v${migration.version} (${migration.name}).`,
+          });
+        }
+        continue;
+      }
+
+      db.transaction(() => {
+        db.exec(migration.sql);
+        db.run(
+          `INSERT INTO schema_migrations (version, name, checksum, applied_at_utc)
+           VALUES (?, ?, ?, ?)`,
+          [migration.version, migration.name, migration.checksum, nowUtc],
+        );
+      });
+      appliedVersions.push(migration.version);
+    }
+
+    const latestRow = db.getFirst<{ max_ver: number | null }>(
+      'SELECT MAX(version) AS max_ver FROM schema_migrations',
+    );
+    return {
+      appliedVersions,
+      currentVersion: Number(latestRow?.max_ver ?? 0),
+    };
+  } catch (error) {
+    if (error instanceof DatabaseError) throw error;
+    throw new DatabaseError({
+      code: 'DB_MIGRATION_FAILED',
+      coreCode: 'DB_MIGRATION_FAILED',
+      recoverable: false,
+      message: 'Failed to apply local database migrations safely.',
+      cause: error,
+    });
+  }
+}
+
+export function getCurrentSchemaVersion(db: SqliteExecutor): number {
+  const row = db.getFirst<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`,
+  );
+  if (!row) return 0;
+  const maxRow = db.getFirst<{ max_ver: number | null }>(
+    'SELECT MAX(version) AS max_ver FROM schema_migrations',
+  );
+  return Number(maxRow?.max_ver ?? 0);
+}

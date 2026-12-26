@@ -79,7 +79,7 @@ export const ANIMATION = {
 export const MAX_FONT_SCALE = 2;
 
 export const TABULAR_NUMS = {
-  fontVariant: ['tabular-nums' as const],
+  fontVariant: ['tabular-nums'] as Array<'tabular-nums'>,
 };
 
 export const TYPOGRAPHY = {
@@ -94,7 +94,7 @@ export const TYPOGRAPHY = {
     lineHeight: 32,
     fontWeight: '700' as const,
     letterSpacing: 0.2,
-    fontVariant: ['tabular-nums' as const],
+    fontVariant: ['tabular-nums'] as Array<'tabular-nums'>,
   },
   display: {
     fontSize: 26,

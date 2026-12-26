@@ -9,8 +9,8 @@
     "services/*"
   ],
   "scripts": {
-    "test": "npm test --workspace=@safecal/core",
-    "typecheck": "npm run typecheck --workspace=@safecal/core",
+    "test": "npm test --workspace=@safecal/core && npm test --workspace=@safecal/mobile",
+    "typecheck": "npm run typecheck --workspace=@safecal/core && npm run typecheck --workspace=@safecal/mobile",
     "build": "npm run build --workspace=@safecal/core"
   },
   "engines": {

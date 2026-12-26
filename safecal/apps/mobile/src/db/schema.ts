@@ -285,6 +285,15 @@ export const outboxMutationsTable = sqliteTable('outbox_mutations', {
   lastError: text('last_error'),
 });
 
+// Added in Migration v4: persistent guidance bookmarks & recent views
+export const guidanceUserStateTable = sqliteTable('guidance_user_state', {
+  slug: text('slug').primaryKey(),
+  isBookmarked: integer('is_bookmarked').notNull().default(0),
+  isOfflineSaved: integer('is_offline_saved').notNull().default(1),
+  lastViewedAtUtc: integer('last_viewed_at_utc'),
+  updatedAtUtc: integer('updated_at_utc').notNull(),
+});
+
 export const drizzleSchema = {
   schemaMigrationsTable,
   localSettingsTable,
@@ -300,6 +309,7 @@ export const drizzleSchema = {
   notificationsTable,
   scheduledAlarmsTable,
   outboxMutationsTable,
+  guidanceUserStateTable,
 };
 
 /**

@@ -25,6 +25,7 @@ import {
   resetCorruptedLocalDatabase,
   toSafeDatabaseErrorMessage,
   type IntegrityCheckResult,
+  type PersistedGuidanceState,
   type PersistedNotification,
   type PersistedSettings,
   type PersistedSupplyItem,
@@ -72,6 +73,7 @@ export interface StoreState {
   supplies: SupplyItem[];
   vault: VaultEntry[];
   notifications: NotificationItem[];
+  guidanceStates: PersistedGuidanceState[];
   lastExportPreview: string | null;
   undoBanner: { message: string; undo: () => void } | null;
 }
@@ -176,6 +178,10 @@ interface SafecalContextValue extends StoreState {
   addSupplyItem: (item: Omit<SupplyItem, 'id'>) => void;
   updateSupplyItem: (item: SupplyItem) => void;
   deleteSupplyItem: (id: string) => void;
+  bookmarkedGuidanceSlugs: string[];
+  recentGuidanceSlugs: string[];
+  toggleGuidanceBookmark: (slug: string) => void;
+  recordGuidanceView: (slug: string) => void;
 }
 
 const SafecalContext = createContext<SafecalContextValue | null>(null);
@@ -207,6 +213,7 @@ const INITIAL_EMPTY_STATE: StoreState = {
   supplies: [],
   vault: [],
   notifications: [],
+  guidanceStates: [],
   lastExportPreview: null,
   undoBanner: null,
 };
@@ -243,6 +250,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         supplies: snap.supplies,
         vault: snap.vault,
         notifications: snap.notifications,
+        guidanceStates: snap.guidanceStates,
       }));
     },
     [setIncidentOverrideContext, setThemePrefContext],
@@ -265,6 +273,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         supplies: snap.supplies,
         vault: snap.vault,
         notifications: snap.notifications,
+        guidanceStates: snap.guidanceStates,
         ...extra,
       }));
     },
@@ -742,6 +751,39 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     [refreshSnapshot, runDbMutation],
   );
 
+  const bookmarkedGuidanceSlugs = useMemo(
+    () => state.guidanceStates.filter((g) => g.isBookmarked).map((g) => g.slug),
+    [state.guidanceStates],
+  );
+
+  const recentGuidanceSlugs = useMemo(
+    () =>
+      state.guidanceStates
+        .filter((g) => g.lastViewedAtUtc !== null)
+        .sort((a, b) => (b.lastViewedAtUtc ?? 0) - (a.lastViewedAtUtc ?? 0))
+        .map((g) => g.slug),
+    [state.guidanceStates],
+  );
+
+  const toggleGuidanceBookmark = useCallback(
+    (slug: string) => {
+      const saved = runDbMutation((h) => h.repository.toggleGuidanceBookmark(slug));
+      if (saved) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const recordGuidanceView = useCallback(
+    (slug: string) => {
+      const ok = runDbMutation((h) => {
+        h.repository.recordGuidanceView(slug);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
   const value = useMemo<SafecalContextValue>(
     () => ({
       ...state,
@@ -796,6 +838,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       addSupplyItem,
       updateSupplyItem,
       deleteSupplyItem,
+      bookmarkedGuidanceSlugs,
+      recentGuidanceSlugs,
+      toggleGuidanceBookmark,
+      recordGuidanceView,
     }),
     [
       state,
@@ -832,6 +878,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       addSupplyItem,
       updateSupplyItem,
       deleteSupplyItem,
+      bookmarkedGuidanceSlugs,
+      recentGuidanceSlugs,
+      toggleGuidanceBookmark,
+      recordGuidanceView,
     ],
   );
 

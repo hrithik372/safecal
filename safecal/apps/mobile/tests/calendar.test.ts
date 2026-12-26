@@ -238,7 +238,7 @@ describe('SQLite migration v3 & event category/checklist CRUD', () => {
     const db = createMemoryExecutor();
     try {
       const mig = runMigrations(db, SAFECAL_MIGRATIONS, 1000);
-      expect(mig.appliedVersions).toEqual([1, 2, 3]);
+      expect(mig.appliedVersions).toEqual([1, 2, 3, 4]);
       expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
       seedDatabaseIfNeeded(db, { nowUtc: 1000, timezoneIana: 'UTC' });

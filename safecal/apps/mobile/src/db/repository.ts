@@ -69,6 +69,13 @@ export interface PersistedNotification {
   deepLinkUri: string;
 }
 
+export interface PersistedGuidanceState {
+  slug: string;
+  isBookmarked: boolean;
+  isOfflineSaved: boolean;
+  lastViewedAtUtc: number | null;
+}
+
 export interface DatabaseSnapshot {
   settings: PersistedSettings;
   events: CalendarEvent[];
@@ -78,6 +85,7 @@ export interface DatabaseSnapshot {
   supplies: PersistedSupplyItem[];
   vault: PersistedVaultEntry[];
   notifications: PersistedNotification[];
+  guidanceStates: PersistedGuidanceState[];
 }
 
 export interface IntegrityCheckResult {
@@ -1092,6 +1100,63 @@ export function createSafecalRepository(
     };
   }
 
+  // ── Guidance Bookmarks & Recent Views ────────────────────────────────────
+  function listGuidanceStates(): PersistedGuidanceState[] {
+    return db
+      .getAll<Record<string, unknown>>(
+        `SELECT * FROM guidance_user_state ORDER BY COALESCE(last_viewed_at_utc, 0) DESC`,
+      )
+      .map((row) => ({
+        slug: String(row['slug']),
+        isBookmarked: Number(row['is_bookmarked'] ?? 0) === 1,
+        isOfflineSaved: Number(row['is_offline_saved'] ?? 1) === 1,
+        lastViewedAtUtc:
+          row['last_viewed_at_utc'] == null ? null : Number(row['last_viewed_at_utc']),
+      }));
+  }
+
+  function toggleGuidanceBookmark(
+    slug: string,
+    nowUtc: number = Date.now(),
+  ): PersistedGuidanceState {
+    return db.transaction(() => {
+      const existing = db.getFirst<Record<string, unknown>>(
+        `SELECT * FROM guidance_user_state WHERE slug = ?`,
+        [slug],
+      );
+      const nextBookmarked = existing ? Number(existing['is_bookmarked'] ?? 0) !== 1 : true;
+      const lastViewed =
+        existing && existing['last_viewed_at_utc'] != null
+          ? Number(existing['last_viewed_at_utc'])
+          : null;
+      db.run(
+        `INSERT INTO guidance_user_state (slug, is_bookmarked, is_offline_saved, last_viewed_at_utc, updated_at_utc)
+         VALUES (?, ?, 1, ?, ?)
+         ON CONFLICT(slug) DO UPDATE SET
+           is_bookmarked = excluded.is_bookmarked,
+           updated_at_utc = excluded.updated_at_utc`,
+        [slug, nextBookmarked ? 1 : 0, lastViewed, nowUtc],
+      );
+      return {
+        slug,
+        isBookmarked: nextBookmarked,
+        isOfflineSaved: true,
+        lastViewedAtUtc: lastViewed,
+      };
+    });
+  }
+
+  function recordGuidanceView(slug: string, nowUtc: number = Date.now()): void {
+    db.run(
+      `INSERT INTO guidance_user_state (slug, is_bookmarked, is_offline_saved, last_viewed_at_utc, updated_at_utc)
+       VALUES (?, 0, 1, ?, ?)
+       ON CONFLICT(slug) DO UPDATE SET
+         last_viewed_at_utc = excluded.last_viewed_at_utc,
+         updated_at_utc = excluded.updated_at_utc`,
+      [slug, nowUtc, nowUtc],
+    );
+  }
+
   function loadSnapshot(): DatabaseSnapshot {
     return {
       settings: getSettings(),
@@ -1102,6 +1167,7 @@ export function createSafecalRepository(
       supplies: listSupplies(),
       vault: listVaultEntries(),
       notifications: listNotifications(),
+      guidanceStates: listGuidanceStates(),
     };
   }
 
@@ -1111,6 +1177,7 @@ export function createSafecalRepository(
         DELETE FROM outbox_mutations;
         DELETE FROM scheduled_alarms;
         DELETE FROM notifications;
+        DELETE FROM guidance_user_state;
         DELETE FROM action_event_log;
         DELETE FROM incident_actions;
         DELETE FROM incidents;
@@ -1159,6 +1226,9 @@ export function createSafecalRepository(
     listScheduledAlarmIds,
     countPendingOutbox,
     runIntegrityCheck,
+    listGuidanceStates,
+    toggleGuidanceBookmark,
+    recordGuidanceView,
     loadSnapshot,
     resetUserDataAndReseed,
   };

@@ -61,6 +61,20 @@ CREATE INDEX IF NOT EXISTS idx_events_category
   ON calendar_events(circle_id, category, deleted_at_utc);
 `;
 
+const MIGRATION_V4_SQL = `
+CREATE TABLE IF NOT EXISTS guidance_user_state (
+  slug TEXT PRIMARY KEY,
+  is_bookmarked INTEGER NOT NULL DEFAULT 0,
+  is_offline_saved INTEGER NOT NULL DEFAULT 1,
+  last_viewed_at_utc INTEGER,
+  updated_at_utc INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guidance_recent
+  ON guidance_user_state(last_viewed_at_utc);
+CREATE INDEX IF NOT EXISTS idx_guidance_bookmarked
+  ON guidance_user_state(is_bookmarked);
+`;
+
 export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
   {
     version: 1,
@@ -79,6 +93,12 @@ export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
     name: '003_calendar_categories_and_checklists',
     sql: MIGRATION_V3_SQL,
     checksum: computeSqlChecksum(MIGRATION_V3_SQL),
+  },
+  {
+    version: 4,
+    name: '004_guidance_bookmarks_and_recent_views',
+    sql: MIGRATION_V4_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V4_SQL),
   },
 ];
 

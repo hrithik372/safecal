@@ -183,7 +183,7 @@ describe('Migrations & idempotent seeding', () => {
     const db = createNodeSqliteExecutor(':memory:');
     try {
       const first = runMigrations(db, SAFECAL_MIGRATIONS, 1000);
-      expect(first.appliedVersions).toEqual([1, 2, 3]);
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4]);
       expect(first.currentVersion).toBe(LATEST_SCHEMA_VERSION);
       expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { getGuidanceSlugForEventCategory } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
 import {
   ActionListRow,
@@ -198,10 +199,12 @@ export default function EventDetailsScreen() {
           }
         />
         <Button
-          label="Open Emergency Guidance"
+          label="Open Matching Guidance"
           variant="secondary"
           leftIcon="bookOpen"
-          onPress={() => router.push('/(tabs)/guidance')}
+          onPress={() =>
+            router.push(`/guidance/${getGuidanceSlugForEventCategory(event.category)}`)
+          }
         />
         <Button
           label="Delete Event"

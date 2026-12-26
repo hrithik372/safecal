@@ -11,6 +11,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
+import { getGuidanceByPlaybookSlug } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
 import {
   ActionListRow,
@@ -145,6 +146,18 @@ export default function IncidentModeScreen() {
             {elapsed}
           </Text>
         </View>
+        {incident.playbookSlug && getGuidanceByPlaybookSlug(incident.playbookSlug) && (
+          <IconButton
+            icon="bookOpen"
+            crisis
+            accessibilityLabel="Open reference guidance"
+            backgroundColor={incidentPalette.elevated}
+            borderColor={incidentPalette.border}
+            onPress={() =>
+              router.push(`/guidance/${getGuidanceByPlaybookSlug(incident.playbookSlug!)!.slug}`)
+            }
+          />
+        )}
         <IconButton
           icon="x"
           crisis

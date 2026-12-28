@@ -1,5 +1,6 @@
 import {
   buildChecklistTasksFromPlaybook,
+  hasDuplicateContactPhone,
   hasDuplicateTaskTitle,
   instantiatePlaybook,
   transitionIncidentState,
@@ -9,6 +10,8 @@ import {
   type CalendarEvent,
   type ChecklistCategoryId,
   type ChecklistPhase,
+  type ContactCategory,
+  type EmergencyContact,
   type EventCategory,
   type EventChecklistItem,
   type EventStatus,
@@ -26,6 +29,7 @@ import { DEFAULT_CIRCLE_ID, DEFAULT_SETTINGS_ID, seedDatabaseIfNeeded } from './
 import {
   ChecklistCreateSchema,
   ChecklistTaskInputSchema,
+  EmergencyContactInputSchema,
   EventUpsertSchema,
   IncidentActionUpdateSchema,
   NotificationInputSchema,
@@ -60,6 +64,10 @@ export interface PersistedVaultEntry {
   subtitle: string;
   detail: string;
   phone?: string;
+  email?: string;
+  relationship?: string;
+  contactCategory?: ContactCategory;
+  isFavorite?: boolean;
   photoLocalUri?: string | null;
   isLocked: boolean;
   sortOrder: number;
@@ -943,6 +951,10 @@ export function createSafecalRepository(
           subtitle: String(row['subtitle'] ?? ''),
           detail: payload.detail,
           ...(payload.phone ? { phone: payload.phone } : {}),
+          ...(payload.email ? { email: payload.email } : {}),
+          ...(payload.relationship ? { relationship: payload.relationship } : {}),
+          ...(payload.contactCategory ? { contactCategory: payload.contactCategory } : {}),
+          ...(payload.isFavorite !== undefined ? { isFavorite: payload.isFavorite } : {}),
           photoLocalUri:
             row['photo_local_uri'] == null ? null : String(row['photo_local_uri']),
           isLocked: Number(row['is_locked'] ?? 0) === 1,
@@ -958,9 +970,14 @@ export function createSafecalRepository(
     const validated = validateOrThrow(VaultEntryInputSchema, input, 'Vault entry');
     const id = validated.id ?? makeId('v');
     const sortOrder = validated.sortOrder ?? 0;
-    const payload = validated.phone
-      ? { detail: validated.detail, phone: validated.phone }
-      : { detail: validated.detail };
+    const payload = {
+      detail: validated.detail,
+      ...(validated.phone ? { phone: validated.phone } : {}),
+      ...(validated.email ? { email: validated.email } : {}),
+      ...(validated.relationship ? { relationship: validated.relationship } : {}),
+      ...(validated.contactCategory ? { contactCategory: validated.contactCategory } : {}),
+      ...(validated.isFavorite !== undefined ? { isFavorite: validated.isFavorite } : {}),
+    };
 
     return db.transaction(() => {
       db.run(
@@ -998,6 +1015,10 @@ export function createSafecalRepository(
         subtitle: validated.subtitle,
         detail: validated.detail,
         ...(validated.phone ? { phone: validated.phone } : {}),
+        ...(validated.email ? { email: validated.email } : {}),
+        ...(validated.relationship ? { relationship: validated.relationship } : {}),
+        ...(validated.contactCategory ? { contactCategory: validated.contactCategory } : {}),
+        ...(validated.isFavorite !== undefined ? { isFavorite: validated.isFavorite } : {}),
         photoLocalUri: validated.photoLocalUri ?? null,
         isLocked: validated.isLocked,
         sortOrder,
@@ -1014,6 +1035,105 @@ export function createSafecalRepository(
         [nowUtc, nowUtc, id],
       );
       enqueueOutbox('vault_entry', id, 'delete', { deletedAtUtc: nowUtc }, nowUtc);
+    });
+  }
+
+  function listEmergencyContacts(): EmergencyContact[] {
+    return listVaultEntries()
+      .filter((v) => v.kind === 'contact' && Boolean(v.phone))
+      .map((v) => ({
+        id: v.id,
+        fullName: v.title,
+        phone: v.phone ?? '',
+        relationship: v.relationship ?? v.subtitle,
+        category: v.contactCategory ?? 'other',
+        ...(v.email ? { email: v.email } : {}),
+        ...(v.detail ? { notes: v.detail } : {}),
+        isFavorite: Boolean(v.isFavorite),
+        priorityOrder: v.sortOrder,
+      }));
+  }
+
+  function upsertEmergencyContact(
+    input: {
+      id?: string;
+      fullName: string;
+      phone: string;
+      relationship: string;
+      category: ContactCategory;
+      email?: string;
+      notes?: string;
+      isFavorite?: boolean;
+      priorityOrder?: number;
+    },
+    nowUtc: number = Date.now(),
+  ): EmergencyContact {
+    const validated = validateOrThrow(
+      EmergencyContactInputSchema,
+      {
+        ...input,
+        email: input.email?.trim() || undefined,
+        notes: input.notes?.trim() || undefined,
+      },
+      'Emergency contact',
+    );
+
+    return db.transaction(() => {
+      const existingContacts = listEmergencyContacts().filter((c) => c.id !== validated.id);
+      if (
+        hasDuplicateContactPhone(
+          existingContacts.map((c) => c.phone),
+          validated.phone,
+        )
+      ) {
+        throw new DatabaseError({
+          code: 'DB_VALIDATION_FAILED',
+          recoverable: true,
+          message: 'A contact with that phone number is already saved.',
+        });
+      }
+
+      const maxOrder = existingContacts.reduce((max, c) => Math.max(max, c.priorityOrder), 0);
+      const saved = upsertVaultEntry(
+        {
+          id: validated.id,
+          kind: 'contact',
+          title: validated.fullName,
+          subtitle: validated.relationship,
+          detail: validated.notes ?? '',
+          phone: validated.phone,
+          email: validated.email,
+          relationship: validated.relationship,
+          contactCategory: validated.category,
+          isFavorite: validated.isFavorite,
+          isLocked: false,
+          sortOrder: validated.priorityOrder ?? maxOrder + 1,
+        },
+        nowUtc,
+      );
+
+      return {
+        id: saved.id,
+        fullName: saved.title,
+        phone: saved.phone ?? '',
+        relationship: saved.relationship ?? saved.subtitle,
+        category: saved.contactCategory ?? 'other',
+        ...(saved.email ? { email: saved.email } : {}),
+        ...(saved.detail ? { notes: saved.detail } : {}),
+        isFavorite: Boolean(saved.isFavorite),
+        priorityOrder: saved.sortOrder,
+      };
+    });
+  }
+
+  function reorderVaultEntries(orderedIds: readonly string[], nowUtc: number = Date.now()): void {
+    db.transaction(() => {
+      orderedIds.forEach((id, idx) => {
+        db.run(
+          `UPDATE vault_entries SET sort_order = ?, updated_at_utc = ? WHERE id = ? AND deleted_at_utc IS NULL`,
+          [idx + 1, nowUtc, id],
+        );
+      });
     });
   }
 
@@ -1703,6 +1823,9 @@ export function createSafecalRepository(
     listVaultEntries,
     upsertVaultEntry,
     deleteVaultEntry,
+    listEmergencyContacts,
+    upsertEmergencyContact,
+    reorderVaultEntries,
     listNotifications,
     addNotification,
     markNotificationRead,

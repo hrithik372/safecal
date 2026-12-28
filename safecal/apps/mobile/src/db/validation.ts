@@ -4,10 +4,12 @@ import {
   CalendarEventSchema,
   ChecklistCategoryIdSchema,
   ChecklistPhaseSchema,
+  ContactCategorySchema,
   IncidentStateSchema,
   PhaseSchema,
   PlaybookTemplateSchema,
   PrioritySchema,
+  isValidPhoneNumber,
 } from '@safecal/core';
 import { DatabaseError } from './errors';
 
@@ -60,6 +62,10 @@ export const SupplyItemInputSchema = z.object({
 export const VaultPayloadSchema = z.object({
   detail: z.string().max(4000),
   phone: z.string().trim().max(40).optional(),
+  email: z.string().trim().email().max(120).optional(),
+  relationship: z.string().trim().max(80).optional(),
+  contactCategory: ContactCategorySchema.optional(),
+  isFavorite: z.boolean().optional(),
 });
 
 export const VaultEntryInputSchema = z.object({
@@ -69,10 +75,39 @@ export const VaultEntryInputSchema = z.object({
   subtitle: z.string().trim().max(120),
   detail: z.string().trim().max(4000),
   phone: z.string().trim().max(40).optional(),
+  email: z.string().trim().email('Enter a valid email address.').max(120).optional(),
+  relationship: z.string().trim().max(80).optional(),
+  contactCategory: ContactCategorySchema.optional(),
+  isFavorite: z.boolean().optional(),
   photoLocalUri: z.string().max(512).nullable().optional(),
   isLocked: z.boolean(),
   sortOrder: z.number().int().min(0).optional(),
 });
+
+export const EmergencyContactInputSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    fullName: z.string().trim().min(1, 'Full name is required.').max(120),
+    phone: z.string().trim().min(1, 'Phone number is required.').max(40),
+    relationship: z.string().trim().min(1, 'Relationship is required.').max(80),
+    category: ContactCategorySchema,
+    email: z.string().trim().email('Enter a valid email address.').max(120).optional(),
+    notes: z.string().trim().max(1000).optional(),
+    isFavorite: z.boolean().default(false),
+    priorityOrder: z.number().int().min(0).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!isValidPhoneNumber(data.phone, data.category)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message:
+          data.category === 'emergency_services'
+            ? 'Enter a valid emergency number (3–15 digits).'
+            : 'Enter a valid phone number (6–15 digits).',
+      });
+    }
+  });
 
 export const NotificationInputSchema = z.object({
   id: z.string().min(1).optional(),

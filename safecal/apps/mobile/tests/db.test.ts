@@ -238,7 +238,7 @@ describe('Migrations & idempotent seeding', () => {
       expect(repo.listPlaybooks()).toHaveLength(8);
       expect(repo.listEvents()).toHaveLength(3);
       expect(repo.listSupplies()).toHaveLength(3);
-      expect(repo.listVaultEntries()).toHaveLength(4);
+      expect(repo.listVaultEntries()).toHaveLength(3); // no fake contact seeded
       expect(repo.listNotifications()).toHaveLength(2);
 
       // Re-seeding never duplicates or resurrects deleted events

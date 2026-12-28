@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   BackHandler,
-  Linking,
   SafeAreaView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import { getGuidanceByPlaybookSlug } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
+import { confirmAndCall } from '@/features/contacts/callHelper';
 import {
   ActionListRow,
   Button,
@@ -270,7 +270,13 @@ export default function IncidentModeScreen() {
 
       <CrisisBar
         emergencyNumber={region.emergencyNumber}
-        onCallEmergency={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
+        onCallEmergency={() =>
+          confirmAndCall(
+            `${region.label} Emergency Services`,
+            region.emergencyNumber,
+            true,
+          )
+        }
         onOpenContacts={() => router.push('/modals/quick-vault')}
         onOpenShutoffs={() => router.push('/modals/quick-vault?kind=utility')}
       />

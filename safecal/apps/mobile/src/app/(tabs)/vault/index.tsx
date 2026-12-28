@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useSafecal } from '@/store/SafecalStore';
 import {
+  ActionListRow,
   AppIcon,
   Button,
   Card,
@@ -15,8 +16,10 @@ import { MAX_FONT_SCALE, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens'
 
 export default function VaultAndSuppliesScreen() {
   const { palette } = useTheme();
-  const { vault, supplies, biometricVaultLock } = useSafecal();
+  const { vault, contacts, supplies, biometricVaultLock } = useSafecal();
   const [segment, setSegment] = useState<'vault' | 'supplies'>('vault');
+
+  const nonContactVault = vault.filter((v) => v.kind !== 'contact');
 
   return (
     <>
@@ -32,15 +35,22 @@ export default function VaultAndSuppliesScreen() {
         />
 
         {segment === 'vault' ? (
-          vault.length === 0 ? (
-            <EmptyState
-              icon="shield"
-              title="Your Vault is empty"
-              message="Add emergency contacts, rally points, and utility shut-off guides for instant offline access."
+          <View style={styles.list}>
+            <ActionListRow
+              title={`Emergency Contacts (${contacts.length})`}
+              subtitle="Personal contacts, favourites & official emergency services directory"
+              accentColor={palette.primary}
+              onPress={() => router.push('/contacts')}
+              showChevron
             />
-          ) : (
-            <View style={styles.list}>
-              {vault.map((entry) => (
+            {nonContactVault.length === 0 ? (
+              <EmptyState
+                icon="shield"
+                title="No shut-offs or medical cards yet"
+                message="Save rally points, utility shut-offs, and medical notes for offline access."
+              />
+            ) : (
+              nonContactVault.map((entry) => (
                 <Card key={entry.id}>
                   <View style={styles.rowHeader}>
                     <View style={{ flex: 1, gap: 2 }}>
@@ -80,9 +90,9 @@ export default function VaultAndSuppliesScreen() {
                     />
                   )}
                 </Card>
-              ))}
-            </View>
-          )
+              ))
+            )}
+          </View>
         ) : supplies.length === 0 ? (
           <EmptyState
             icon="clock"

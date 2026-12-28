@@ -51,6 +51,12 @@ export default function UserProfileScreen() {
         </Text>
       </Card>
 
+      <Button
+        label="Emergency Contacts & Directory"
+        variant="secondary"
+        leftIcon="users"
+        onPress={() => router.push('/contacts')}
+      />
       <Button label="Settings" variant="secondary" onPress={() => router.push('/settings')} />
       <Button
         label="Data & .ics Export"

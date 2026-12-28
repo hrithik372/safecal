@@ -29,6 +29,8 @@ function RootNavigator() {
         <Stack.Screen name="guidance/[slug]" options={{ title: 'Emergency Guidance' }} />
         <Stack.Screen name="checklists/index" options={{ title: 'Action Checklists' }} />
         <Stack.Screen name="checklist/[contextId]" options={{ title: 'Action Checklist' }} />
+        <Stack.Screen name="contacts/index" options={{ title: 'Emergency Contacts' }} />
+        <Stack.Screen name="contacts/[contactId]" options={{ title: 'Contact Details' }} />
         <Stack.Screen
           name="incident/[incidentId]"
           options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }}
@@ -57,6 +59,10 @@ function RootNavigator() {
         <Stack.Screen
           name="modals/event-editor"
           options={{ presentation: 'modal', title: 'New Safety Event' }}
+        />
+        <Stack.Screen
+          name="modals/contact-editor"
+          options={{ presentation: 'modal', title: 'Emergency Contact' }}
         />
       </Stack>
     </>

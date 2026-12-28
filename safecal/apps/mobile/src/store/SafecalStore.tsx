@@ -11,6 +11,8 @@ import {
   type ChecklistCategoryId,
   type ChecklistPhase,
   type ChecklistProgressSummary,
+  type ContactCategory,
+  type EmergencyContact,
   type EventCategory,
   type EventChecklistItem,
   type Incident,
@@ -233,6 +235,33 @@ interface SafecalContextValue extends StoreState {
   reorderChecklistTasks: (checklistId: string, orderedTaskIds: readonly string[]) => void;
   resetChecklist: (checklistId: string) => void;
   deleteChecklist: (checklistId: string) => void;
+  contacts: EmergencyContact[];
+  favoriteContacts: EmergencyContact[];
+  addEmergencyContact: (input: {
+    fullName: string;
+    phone: string;
+    relationship: string;
+    category: ContactCategory;
+    email?: string;
+    notes?: string;
+    isFavorite?: boolean;
+  }) => { ok: true; contact: EmergencyContact } | { ok: false; error: string };
+  updateEmergencyContact: (
+    id: string,
+    input: {
+      fullName: string;
+      phone: string;
+      relationship: string;
+      category: ContactCategory;
+      email?: string;
+      notes?: string;
+      isFavorite?: boolean;
+      priorityOrder?: number;
+    },
+  ) => { ok: true; contact: EmergencyContact } | { ok: false; error: string };
+  toggleFavoriteContact: (id: string) => void;
+  reorderContacts: (orderedIds: readonly string[]) => void;
+  deleteEmergencyContact: (id: string) => void;
 }
 
 const SafecalContext = createContext<SafecalContextValue | null>(null);
@@ -993,6 +1022,102 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     [refreshSnapshot, runDbMutation],
   );
 
+  const contacts = useMemo<EmergencyContact[]>(
+    () =>
+      state.vault
+        .filter((v) => v.kind === 'contact' && Boolean(v.phone))
+        .map((v) => ({
+          id: v.id,
+          fullName: v.title,
+          phone: v.phone ?? '',
+          relationship: v.relationship ?? v.subtitle,
+          category: v.contactCategory ?? 'other',
+          ...(v.email ? { email: v.email } : {}),
+          ...(v.detail ? { notes: v.detail } : {}),
+          isFavorite: Boolean(v.isFavorite),
+          priorityOrder: v.sortOrder,
+        }))
+        .sort((a, b) => {
+          if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
+          if (a.priorityOrder !== b.priorityOrder) return a.priorityOrder - b.priorityOrder;
+          return a.fullName.localeCompare(b.fullName);
+        }),
+    [state.vault],
+  );
+
+  const favoriteContacts = useMemo(
+    () => contacts.filter((c) => c.isFavorite),
+    [contacts],
+  );
+
+  const addEmergencyContact = useCallback<SafecalContextValue['addEmergencyContact']>(
+    (input) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      try {
+        const contact = handle.repository.upsertEmergencyContact(input);
+        refreshSnapshot();
+        return { ok: true, contact };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const updateEmergencyContact = useCallback<SafecalContextValue['updateEmergencyContact']>(
+    (id, input) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      try {
+        const contact = handle.repository.upsertEmergencyContact({ ...input, id });
+        refreshSnapshot();
+        return { ok: true, contact };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const toggleFavoriteContact = useCallback(
+    (id: string) => {
+      const target = contacts.find((c) => c.id === id);
+      if (!target) return;
+      const ok = runDbMutation((h) => {
+        h.repository.upsertEmergencyContact({
+          ...target,
+          isFavorite: !target.isFavorite,
+        });
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [contacts, refreshSnapshot, runDbMutation],
+  );
+
+  const reorderContacts = useCallback(
+    (orderedIds: readonly string[]) => {
+      const ok = runDbMutation((h) => {
+        h.repository.reorderVaultEntries(orderedIds);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const deleteEmergencyContact = useCallback(
+    (id: string) => {
+      const ok = runDbMutation((h) => {
+        h.repository.deleteVaultEntry(id);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
   const value = useMemo<SafecalContextValue>(
     () => ({
       ...state,
@@ -1061,6 +1186,13 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       reorderChecklistTasks,
       resetChecklist,
       deleteChecklist,
+      contacts,
+      favoriteContacts,
+      addEmergencyContact,
+      updateEmergencyContact,
+      toggleFavoriteContact,
+      reorderContacts,
+      deleteEmergencyContact,
     }),
     [
       state,
@@ -1111,6 +1243,13 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       reorderChecklistTasks,
       resetChecklist,
       deleteChecklist,
+      contacts,
+      favoriteContacts,
+      addEmergencyContact,
+      updateEmergencyContact,
+      toggleFavoriteContact,
+      reorderContacts,
+      deleteEmergencyContact,
     ],
   );
 

@@ -15,6 +15,7 @@ import {
   SectionHeader,
 } from '@/components/ui';
 import { EmergencyEventRow } from '@/features/calendar/EventRow';
+import { confirmAndCall } from '@/features/contacts/callHelper';
 import { useTheme } from '@/theme/ThemeProvider';
 import { MAX_FONT_SCALE, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens';
 
@@ -29,6 +30,8 @@ export default function HomeDashboardScreen() {
     activeIncident,
     checklistDashboard,
     toggleChecklistTask,
+    contacts,
+    favoriteContacts,
   } = useSafecal();
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -229,6 +232,41 @@ export default function HomeDashboardScreen() {
               />
             ))}
           </View>
+        )}
+
+        <SectionHeader
+          title="Emergency Contacts"
+          actionLabel="Manage"
+          onAction={() => router.push('/contacts')}
+        />
+
+        {favoriteContacts.length > 0 ? (
+          <View style={styles.list}>
+            {favoriteContacts.slice(0, 2).map((c) => (
+              <ActionListRow
+                key={`dash-fav-${c.id}`}
+                title={c.fullName}
+                subtitle={`${c.relationship} · ${c.phone}`}
+                accentColor={palette.warning}
+                onPress={() => router.push(`/contacts/${c.id}`)}
+                trailing={
+                  <IconButton
+                    icon="phone"
+                    color={palette.primary}
+                    accessibilityLabel={`Call ${c.fullName}`}
+                    onPress={() => confirmAndCall(c.fullName, c.phone)}
+                  />
+                }
+              />
+            ))}
+          </View>
+        ) : (
+          <ActionListRow
+            title={contacts.length > 0 ? `${contacts.length} emergency contact(s)` : 'Add emergency contacts'}
+            subtitle="Access personal contacts & verified regional emergency directory offline."
+            onPress={() => router.push('/contacts')}
+            showChevron
+          />
         )}
 
         <SectionHeader

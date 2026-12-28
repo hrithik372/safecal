@@ -271,18 +271,6 @@ export function seedDatabaseIfNeeded(
 
       const vaultSeeds = [
         {
-          id: 'v-contact-1',
-          kind: 'contact',
-          title: 'Out-of-Area Family Contact',
-          subtitle: 'Primary check-in contact',
-          payload: {
-            detail: 'Text first during outages to preserve voice lines.',
-            phone: '+1-555-0142',
-          },
-          isLocked: 0,
-          sortOrder: 1,
-        },
-        {
           id: 'v-rally-1',
           kind: 'rally_point',
           title: 'Front Corner Streetlamp',
@@ -291,7 +279,7 @@ export function seedDatabaseIfNeeded(
             detail: 'Across driveway near oak tree — clear of fire truck access.',
           },
           isLocked: 0,
-          sortOrder: 2,
+          sortOrder: 1,
         },
         {
           id: 'v-util-1',
@@ -302,7 +290,7 @@ export function seedDatabaseIfNeeded(
             detail: 'Turn red lever clockwise 90° until perpendicular to pipe.',
           },
           isLocked: 0,
-          sortOrder: 3,
+          sortOrder: 2,
         },
         {
           id: 'v-med-1',
@@ -313,7 +301,7 @@ export function seedDatabaseIfNeeded(
             detail: 'Store exact allergies, dosages, and primary doctor number here.',
           },
           isLocked: 1,
-          sortOrder: 4,
+          sortOrder: 3,
         },
       ];
 

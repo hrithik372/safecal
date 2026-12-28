@@ -4,6 +4,7 @@ export * from './playbooks/starterPlaybooks.js';
 export * from './playbooks/engine.js';
 export * from './guidance/catalog.js';
 export * from './checklists/templates.js';
+export * from './contacts/helpers.js';
 export * from './recurrence/rrule.js';
 export * from './alarms/reconciler.js';
 export * from './readiness/score.js';

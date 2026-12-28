@@ -86,6 +86,7 @@ export default function GuidanceDetailScreen() {
     toggleGuidanceBookmark,
     recordGuidanceView,
     startPlaybookIncident,
+    createChecklistFromPlaybook,
   } = useSafecal();
 
   // Resolve either a GuidanceEntry slug OR a legacy Playbook slug seamlessly.
@@ -302,6 +303,17 @@ export default function GuidanceDetailScreen() {
                 variant="outline"
                 leftIcon="listChecks"
                 onPress={() => activatePlaybook('scheduled')}
+              />
+              <Button
+                label="Save Reusable Checklist From Playbook"
+                variant="secondary"
+                leftIcon="clipboardCheck"
+                onPress={() => {
+                  const created = createChecklistFromPlaybook(playbook.slug, {
+                    sourceGuidanceSlug: guidance?.slug ?? null,
+                  });
+                  if (created) router.push(`/checklist/${created.id}`);
+                }}
               />
             </View>
 

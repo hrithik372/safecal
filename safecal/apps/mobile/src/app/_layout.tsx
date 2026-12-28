@@ -27,6 +27,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="event/[eventId]" options={{ title: 'Event Details' }} />
         <Stack.Screen name="guidance/[slug]" options={{ title: 'Emergency Guidance' }} />
+        <Stack.Screen name="checklists/index" options={{ title: 'Action Checklists' }} />
         <Stack.Screen name="checklist/[contextId]" options={{ title: 'Action Checklist' }} />
         <Stack.Screen
           name="incident/[incidentId]"

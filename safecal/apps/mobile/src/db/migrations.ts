@@ -75,6 +75,49 @@ CREATE INDEX IF NOT EXISTS idx_guidance_bookmarked
   ON guidance_user_state(is_bookmarked);
 `;
 
+const MIGRATION_V5_SQL = `
+CREATE TABLE IF NOT EXISTS action_checklists (
+  id TEXT PRIMARY KEY,
+  circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  slug TEXT,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  phase TEXT NOT NULL DEFAULT 'prepare',
+  source_playbook_slug TEXT,
+  source_guidance_slug TEXT,
+  source_event_id TEXT,
+  source_incident_id TEXT,
+  source_reference TEXT,
+  is_system_template INTEGER NOT NULL DEFAULT 0,
+  updated_at_utc INTEGER NOT NULL,
+  deleted_at_utc INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_checklist_circle_slug
+  ON action_checklists(circle_id, slug);
+CREATE INDEX IF NOT EXISTS idx_checklists_phase
+  ON action_checklists(circle_id, phase, deleted_at_utc);
+
+CREATE TABLE IF NOT EXISTS checklist_tasks (
+  id TEXT PRIMARY KEY,
+  checklist_id TEXT NOT NULL REFERENCES action_checklists(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  notes TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  phase TEXT NOT NULL DEFAULT 'prepare',
+  due_on TEXT,
+  is_completed INTEGER NOT NULL DEFAULT 0,
+  completed_at_utc INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at_utc INTEGER NOT NULL,
+  deleted_at_utc INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_tasks_order
+  ON checklist_tasks(checklist_id, deleted_at_utc, sort_order);
+CREATE INDEX IF NOT EXISTS idx_checklist_tasks_due
+  ON checklist_tasks(deleted_at_utc, is_completed, due_on);
+`;
+
 export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
   {
     version: 1,
@@ -99,6 +142,12 @@ export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
     name: '004_guidance_bookmarks_and_recent_views',
     sql: MIGRATION_V4_SQL,
     checksum: computeSqlChecksum(MIGRATION_V4_SQL),
+  },
+  {
+    version: 5,
+    name: '005_emergency_action_checklists',
+    sql: MIGRATION_V5_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V5_SQL),
   },
 ];
 

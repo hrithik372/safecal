@@ -27,6 +27,8 @@ export default function HomeDashboardScreen() {
     notifications,
     toggleEventDone,
     activeIncident,
+    checklistDashboard,
+    toggleChecklistTask,
   } = useSafecal();
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -162,8 +164,76 @@ export default function HomeDashboardScreen() {
         )}
 
         <SectionHeader
+          title="Emergency Checklists"
+          actionLabel="View all"
+          onAction={() => router.push('/checklists')}
+        />
+
+        <Card style={{ gap: SPACE[2] }}>
+          <View style={styles.readinessHeader}>
+            <View>
+              <Text
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}
+              >
+                Action Checklists Progress
+              </Text>
+              <Text
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={[TYPOGRAPHY.sectionTitle, TABULAR_NUMS, { color: palette.textPrimary }]}
+              >
+                {checklistDashboard.overallProgress.percentage}% ({checklistDashboard.overallProgress.completed}/{checklistDashboard.overallProgress.total} tasks)
+              </Text>
+            </View>
+            <MetricPill
+              label="Urgent"
+              value={`${checklistDashboard.overallProgress.highPriorityPending}`}
+              color={
+                checklistDashboard.overallProgress.highPriorityPending > 0
+                  ? palette.warning
+                  : palette.success
+              }
+            />
+          </View>
+          <ProgressBar
+            value={checklistDashboard.overallProgress.percentage}
+            accessibilityLabel="Overall emergency checklist progress"
+          />
+        </Card>
+
+        {checklistDashboard.highPriorityPending.length > 0 && (
+          <View style={styles.list}>
+            {checklistDashboard.highPriorityPending.slice(0, 3).map((task) => (
+              <ActionListRow
+                key={task.id}
+                title={task.title}
+                subtitle={`${task.checklistTitle}${task.dueOn ? ` · Due ${task.dueOn}` : ''}`}
+                accentColor={task.priority === 'critical' ? palette.emergency : palette.warning}
+                checked={task.isCompleted}
+                onToggleCheck={() => toggleChecklistTask(task.id)}
+                onPress={() => router.push(`/checklist/${task.checklistId}`)}
+              />
+            ))}
+          </View>
+        )}
+
+        {checklistDashboard.recentlyUpdated.length > 0 && (
+          <View style={styles.list}>
+            {checklistDashboard.recentlyUpdated.slice(0, 2).map(({ checklist, progress }) => (
+              <ActionListRow
+                key={`recent-cl-${checklist.id}`}
+                title={checklist.title}
+                subtitle={`Updated recently · ${progress.completed}/${progress.total} done (${progress.percentage}%)`}
+                onPress={() => router.push(`/checklist/${checklist.id}`)}
+                showChevron
+              />
+            ))}
+          </View>
+        )}
+
+        <SectionHeader
           title="Quick Guidance"
-          actionLabel="All 8 guides"
+          actionLabel="All 10 guides"
           onAction={() => router.push('/(tabs)/guidance')}
         />
 

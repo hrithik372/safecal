@@ -294,6 +294,58 @@ export const guidanceUserStateTable = sqliteTable('guidance_user_state', {
   updatedAtUtc: integer('updated_at_utc').notNull(),
 });
 
+// Added in Migration v5: persistent emergency action checklists & tasks
+export const actionChecklistsTable = sqliteTable(
+  'action_checklists',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    slug: text('slug'),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    phase: text('phase').notNull().default('prepare'),
+    sourcePlaybookSlug: text('source_playbook_slug'),
+    sourceGuidanceSlug: text('source_guidance_slug'),
+    sourceEventId: text('source_event_id'),
+    sourceIncidentId: text('source_incident_id'),
+    sourceReference: text('source_reference'),
+    isSystemTemplate: integer('is_system_template').notNull().default(0),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [
+    uniqueIndex('uniq_checklist_circle_slug').on(table.circleId, table.slug),
+    index('idx_checklists_phase').on(table.circleId, table.phase, table.deletedAtUtc),
+  ],
+);
+
+export const checklistTasksTable = sqliteTable(
+  'checklist_tasks',
+  {
+    id: text('id').primaryKey(),
+    checklistId: text('checklist_id')
+      .notNull()
+      .references(() => actionChecklistsTable.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    notes: text('notes'),
+    priority: text('priority').notNull().default('normal'),
+    phase: text('phase').notNull().default('prepare'),
+    dueOn: text('due_on'),
+    isCompleted: integer('is_completed').notNull().default(0),
+    completedAtUtc: integer('completed_at_utc'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [
+    index('idx_checklist_tasks_order').on(table.checklistId, table.deletedAtUtc, table.sortOrder),
+    index('idx_checklist_tasks_due').on(table.deletedAtUtc, table.isCompleted, table.dueOn),
+  ],
+);
+
 export const drizzleSchema = {
   schemaMigrationsTable,
   localSettingsTable,
@@ -310,6 +362,8 @@ export const drizzleSchema = {
   scheduledAlarmsTable,
   outboxMutationsTable,
   guidanceUserStateTable,
+  actionChecklistsTable,
+  checklistTasksTable,
 };
 
 /**

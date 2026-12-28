@@ -1,11 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   STARTER_PLAYBOOKS,
+  calculateChecklistProgress,
   calculateReadinessScore,
   exportCalendarToICS,
+  recommendChecklistCategoriesFromEvents,
   resolveRegionConfig,
   type ActionState,
   type CalendarEvent,
+  type ChecklistCategoryId,
+  type ChecklistPhase,
+  type ChecklistProgressSummary,
   type EventCategory,
   type EventChecklistItem,
   type Incident,
@@ -25,6 +30,8 @@ import {
   resetCorruptedLocalDatabase,
   toSafeDatabaseErrorMessage,
   type IntegrityCheckResult,
+  type PersistedChecklist,
+  type PersistedChecklistTask,
   type PersistedGuidanceState,
   type PersistedNotification,
   type PersistedSettings,
@@ -74,6 +81,8 @@ export interface StoreState {
   vault: VaultEntry[];
   notifications: NotificationItem[];
   guidanceStates: PersistedGuidanceState[];
+  checklists: PersistedChecklist[];
+  checklistTasks: PersistedChecklistTask[];
   lastExportPreview: string | null;
   undoBanner: { message: string; undo: () => void } | null;
 }
@@ -182,6 +191,48 @@ interface SafecalContextValue extends StoreState {
   recentGuidanceSlugs: string[];
   toggleGuidanceBookmark: (slug: string) => void;
   recordGuidanceView: (slug: string) => void;
+  checklistDashboard: {
+    overallProgress: ChecklistProgressSummary;
+    highPriorityPending: Array<PersistedChecklistTask & { checklistTitle: string }>;
+    recentlyUpdated: Array<{ checklist: PersistedChecklist; progress: ChecklistProgressSummary }>;
+    upcomingDeadlines: Array<PersistedChecklistTask & { checklistTitle: string }>;
+    recommendedCategories: ChecklistCategoryId[];
+  };
+  createChecklist: (input: {
+    category: ChecklistCategoryId;
+    title: string;
+    description?: string;
+    phase: ChecklistPhase;
+    sourceEventId?: string | null;
+    sourceGuidanceSlug?: string | null;
+  }) => PersistedChecklist | null;
+  createChecklistFromPlaybook: (
+    playbookSlug: string,
+    opts?: { sourceEventId?: string | null; sourceGuidanceSlug?: string | null },
+  ) => PersistedChecklist | null;
+  addChecklistTask: (input: {
+    checklistId: string;
+    title: string;
+    notes?: string | null;
+    priority?: Priority;
+    phase?: ChecklistPhase;
+    dueOn?: string | null;
+  }) => { ok: true; task: PersistedChecklistTask } | { ok: false; error: string };
+  updateChecklistTask: (
+    taskId: string,
+    patch: {
+      title?: string;
+      notes?: string | null;
+      priority?: Priority;
+      phase?: ChecklistPhase;
+      dueOn?: string | null;
+    },
+  ) => { ok: true; task: PersistedChecklistTask } | { ok: false; error: string };
+  toggleChecklistTask: (taskId: string) => void;
+  deleteChecklistTask: (taskId: string) => void;
+  reorderChecklistTasks: (checklistId: string, orderedTaskIds: readonly string[]) => void;
+  resetChecklist: (checklistId: string) => void;
+  deleteChecklist: (checklistId: string) => void;
 }
 
 const SafecalContext = createContext<SafecalContextValue | null>(null);
@@ -214,6 +265,8 @@ const INITIAL_EMPTY_STATE: StoreState = {
   vault: [],
   notifications: [],
   guidanceStates: [],
+  checklists: [],
+  checklistTasks: [],
   lastExportPreview: null,
   undoBanner: null,
 };
@@ -251,6 +304,8 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         vault: snap.vault,
         notifications: snap.notifications,
         guidanceStates: snap.guidanceStates,
+        checklists: snap.checklists,
+        checklistTasks: snap.checklistTasks,
       }));
     },
     [setIncidentOverrideContext, setThemePrefContext],
@@ -274,6 +329,8 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         vault: snap.vault,
         notifications: snap.notifications,
         guidanceStates: snap.guidanceStates,
+        checklists: snap.checklists,
+        checklistTasks: snap.checklistTasks,
         ...extra,
       }));
     },
@@ -784,6 +841,158 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     [refreshSnapshot, runDbMutation],
   );
 
+  const checklistDashboard = useMemo(() => {
+    const overallProgress = calculateChecklistProgress(state.checklistTasks);
+    const titleById = new Map(state.checklists.map((c) => [c.id, c.title]));
+    const rankPriority = (p: Priority) => (p === 'critical' ? 0 : p === 'high' ? 1 : 2);
+
+    const highPriorityPending = state.checklistTasks
+      .filter((t) => !t.isCompleted && (t.priority === 'critical' || t.priority === 'high'))
+      .sort((a, b) => rankPriority(a.priority) - rankPriority(b.priority) || a.sortOrder - b.sortOrder)
+      .slice(0, 4)
+      .map((t) => ({ ...t, checklistTitle: titleById.get(t.checklistId) ?? 'Checklist' }));
+
+    const recentlyUpdated = [...state.checklists]
+      .sort((a, b) => b.updatedAtUtc - a.updatedAtUtc)
+      .slice(0, 3)
+      .map((checklist) => ({
+        checklist,
+        progress: calculateChecklistProgress(
+          state.checklistTasks.filter((t) => t.checklistId === checklist.id),
+        ),
+      }));
+
+    const upcomingDeadlines = state.checklistTasks
+      .filter((t) => !t.isCompleted && Boolean(t.dueOn))
+      .sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? ''))
+      .slice(0, 4)
+      .map((t) => ({ ...t, checklistTitle: titleById.get(t.checklistId) ?? 'Checklist' }));
+
+    const recommendedCategories = recommendChecklistCategoriesFromEvents(state.events);
+
+    return {
+      overallProgress,
+      highPriorityPending,
+      recentlyUpdated,
+      upcomingDeadlines,
+      recommendedCategories,
+    };
+  }, [state.checklists, state.checklistTasks, state.events]);
+
+  const createChecklist = useCallback<SafecalContextValue['createChecklist']>(
+    (input) => {
+      const saved = runDbMutation((h) => h.repository.createChecklist(input));
+      if (saved) refreshSnapshot();
+      return saved;
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const createChecklistFromPlaybook = useCallback<
+    SafecalContextValue['createChecklistFromPlaybook']
+  >(
+    (playbookSlug, opts) => {
+      const saved = runDbMutation((h) => {
+        const pb = h.repository.getPlaybookBySlug(playbookSlug);
+        if (!pb) return null;
+        return h.repository.createChecklistFromPlaybook({
+          playbook: pb,
+          sourceEventId: opts?.sourceEventId ?? null,
+          sourceGuidanceSlug: opts?.sourceGuidanceSlug ?? null,
+        }).checklist;
+      });
+      if (saved) refreshSnapshot();
+      return saved;
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const addChecklistTask = useCallback<SafecalContextValue['addChecklistTask']>(
+    (input) => {
+      const handle = dbRef.current;
+      if (!handle) {
+        return { ok: false, error: 'Local storage is not ready yet.' };
+      }
+      try {
+        const task = handle.repository.addChecklistTask(input);
+        refreshSnapshot();
+        return { ok: true, task };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const updateChecklistTask = useCallback<SafecalContextValue['updateChecklistTask']>(
+    (taskId, patch) => {
+      const handle = dbRef.current;
+      if (!handle) {
+        return { ok: false, error: 'Local storage is not ready yet.' };
+      }
+      try {
+        const task = handle.repository.updateChecklistTask(taskId, patch);
+        refreshSnapshot();
+        return { ok: true, task };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const toggleChecklistTask = useCallback(
+    (taskId: string) => {
+      const updated = runDbMutation((h) => h.repository.toggleChecklistTask(taskId));
+      if (updated) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const deleteChecklistTask = useCallback(
+    (taskId: string) => {
+      const ok = runDbMutation((h) => {
+        h.repository.deleteChecklistTask(taskId);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const reorderChecklistTasks = useCallback(
+    (checklistId: string, orderedTaskIds: readonly string[]) => {
+      const ok = runDbMutation((h) => {
+        h.repository.reorderChecklistTasks(checklistId, orderedTaskIds);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const resetChecklist = useCallback(
+    (checklistId: string) => {
+      const ok = runDbMutation((h) => {
+        h.repository.resetChecklist(checklistId);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const deleteChecklist = useCallback(
+    (checklistId: string) => {
+      const ok = runDbMutation((h) => {
+        h.repository.deleteChecklist(checklistId);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
   const value = useMemo<SafecalContextValue>(
     () => ({
       ...state,
@@ -842,6 +1051,16 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       recentGuidanceSlugs,
       toggleGuidanceBookmark,
       recordGuidanceView,
+      checklistDashboard,
+      createChecklist,
+      createChecklistFromPlaybook,
+      addChecklistTask,
+      updateChecklistTask,
+      toggleChecklistTask,
+      deleteChecklistTask,
+      reorderChecklistTasks,
+      resetChecklist,
+      deleteChecklist,
     }),
     [
       state,
@@ -882,6 +1101,16 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       recentGuidanceSlugs,
       toggleGuidanceBookmark,
       recordGuidanceView,
+      checklistDashboard,
+      createChecklist,
+      createChecklistFromPlaybook,
+      addChecklistTask,
+      updateChecklistTask,
+      toggleChecklistTask,
+      deleteChecklistTask,
+      reorderChecklistTasks,
+      resetChecklist,
+      deleteChecklist,
     ],
   );
 

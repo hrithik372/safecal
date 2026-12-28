@@ -1,4 +1,4 @@
-import { STARTER_PLAYBOOKS } from '@safecal/core';
+import { STARTER_CHECKLIST_TEMPLATES, STARTER_PLAYBOOKS } from '@safecal/core';
 import type { SqliteExecutor } from './adapter';
 
 export const DEFAULT_CIRCLE_ID = 'personal';
@@ -367,6 +367,63 @@ export function seedDatabaseIfNeeded(
       );
 
       seededFreshUserData = true;
+    }
+
+    // 5. Idempotently seed all 9 verified emergency action checklists if missing
+    //    (never overwrites user edits or re-adds deleted tasks).
+    const hasChecklistTable = db.getFirst<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'action_checklists'`,
+    );
+    if (hasChecklistTable) {
+      for (const tpl of STARTER_CHECKLIST_TEMPLATES) {
+        const existingChecklist = db.getFirst<{ id: string }>(
+          `SELECT id FROM action_checklists WHERE circle_id = ? AND slug = ?`,
+          [DEFAULT_CIRCLE_ID, tpl.slug],
+        );
+        if (existingChecklist) continue;
+
+        const checklistId = `cl:${tpl.slug}`;
+        db.run(
+          `INSERT INTO action_checklists (
+            id, circle_id, slug, category, title, description, phase,
+            source_playbook_slug, source_guidance_slug, source_event_id,
+            source_incident_id, source_reference, is_system_template,
+            updated_at_utc, deleted_at_utc
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 1, ?, NULL)`,
+          [
+            checklistId,
+            DEFAULT_CIRCLE_ID,
+            tpl.slug,
+            tpl.category,
+            tpl.title,
+            tpl.description,
+            tpl.phase,
+            tpl.linkedPlaybookSlug,
+            tpl.linkedGuidanceSlug,
+            tpl.sourceReference,
+            now,
+          ],
+        );
+
+        tpl.tasks.forEach((task, idx) => {
+          db.run(
+            `INSERT INTO checklist_tasks (
+              id, checklist_id, title, notes, priority, phase, due_on,
+              is_completed, completed_at_utc, sort_order, updated_at_utc, deleted_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?, NULL)`,
+            [
+              `${checklistId}:t:${idx + 1}`,
+              checklistId,
+              task.title,
+              task.notes,
+              task.priority,
+              task.phase,
+              idx + 1,
+              now,
+            ],
+          );
+        });
+      }
     }
 
     return { seededPlaybooks, seededFreshUserData };

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   ActionStateSchema,
   CalendarEventSchema,
+  ChecklistCategoryIdSchema,
+  ChecklistPhaseSchema,
   IncidentStateSchema,
   PhaseSchema,
   PlaybookTemplateSchema,
@@ -95,6 +97,34 @@ export const IncidentActionUpdateSchema = z.object({
 
 export const IncidentStateUpdateSchema = z.object({
   state: IncidentStateSchema,
+});
+
+export const ChecklistCreateSchema = z.object({
+  id: z.string().min(1).optional(),
+  slug: z.string().min(1).nullable().optional(),
+  category: ChecklistCategoryIdSchema,
+  title: z.string().trim().min(1, 'Checklist title is required.').max(100),
+  description: z.string().trim().max(240).default(''),
+  phase: ChecklistPhaseSchema,
+  sourcePlaybookSlug: z.string().min(1).nullable().optional(),
+  sourceGuidanceSlug: z.string().min(1).nullable().optional(),
+  sourceEventId: z.string().min(1).nullable().optional(),
+  sourceIncidentId: z.string().min(1).nullable().optional(),
+  sourceReference: z.string().max(160).nullable().optional(),
+});
+
+export const ChecklistTaskInputSchema = z.object({
+  id: z.string().min(1).optional(),
+  checklistId: z.string().min(1),
+  title: z.string().trim().min(1, 'Task title is required.').max(160),
+  notes: z.string().trim().max(1000).nullable().optional(),
+  priority: PrioritySchema.default('normal'),
+  phase: ChecklistPhaseSchema.default('prepare'),
+  dueOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD deadline format.')
+    .nullable()
+    .optional(),
 });
 
 export { PhaseSchema, PrioritySchema, PlaybookTemplateSchema };

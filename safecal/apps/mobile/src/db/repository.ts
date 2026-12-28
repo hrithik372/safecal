@@ -1,10 +1,14 @@
 import {
+  buildChecklistTasksFromPlaybook,
+  hasDuplicateTaskTitle,
   instantiatePlaybook,
   transitionIncidentState,
   type ActionEventLog,
   type ActionLogEventType,
   type ActionState,
   type CalendarEvent,
+  type ChecklistCategoryId,
+  type ChecklistPhase,
   type EventCategory,
   type EventChecklistItem,
   type EventStatus,
@@ -20,6 +24,8 @@ import type { SqliteExecutor } from './adapter';
 import { DatabaseError } from './errors';
 import { DEFAULT_CIRCLE_ID, DEFAULT_SETTINGS_ID, seedDatabaseIfNeeded } from './seed';
 import {
+  ChecklistCreateSchema,
+  ChecklistTaskInputSchema,
   EventUpsertSchema,
   IncidentActionUpdateSchema,
   NotificationInputSchema,
@@ -76,6 +82,36 @@ export interface PersistedGuidanceState {
   lastViewedAtUtc: number | null;
 }
 
+export interface PersistedChecklist {
+  id: string;
+  slug: string | null;
+  category: ChecklistCategoryId;
+  title: string;
+  description: string;
+  phase: ChecklistPhase;
+  sourcePlaybookSlug: string | null;
+  sourceGuidanceSlug: string | null;
+  sourceEventId: string | null;
+  sourceIncidentId: string | null;
+  sourceReference: string | null;
+  isSystemTemplate: boolean;
+  updatedAtUtc: number;
+}
+
+export interface PersistedChecklistTask {
+  id: string;
+  checklistId: string;
+  title: string;
+  notes: string | null;
+  priority: Priority;
+  phase: ChecklistPhase;
+  dueOn: string | null;
+  isCompleted: boolean;
+  completedAtUtc: number | null;
+  sortOrder: number;
+  updatedAtUtc: number;
+}
+
 export interface DatabaseSnapshot {
   settings: PersistedSettings;
   events: CalendarEvent[];
@@ -86,6 +122,8 @@ export interface DatabaseSnapshot {
   vault: PersistedVaultEntry[];
   notifications: PersistedNotification[];
   guidanceStates: PersistedGuidanceState[];
+  checklists: PersistedChecklist[];
+  checklistTasks: PersistedChecklistTask[];
 }
 
 export interface IntegrityCheckResult {
@@ -1157,6 +1195,450 @@ export function createSafecalRepository(
     );
   }
 
+  // ── Emergency Action Checklists & Tasks ──────────────────────────────────
+  function mapChecklistRow(row: Record<string, unknown>): PersistedChecklist {
+    return {
+      id: String(row['id']),
+      slug: row['slug'] == null ? null : String(row['slug']),
+      category: String(row['category']) as ChecklistCategoryId,
+      title: String(row['title']),
+      description: String(row['description'] ?? ''),
+      phase: String(row['phase'] ?? 'prepare') as ChecklistPhase,
+      sourcePlaybookSlug:
+        row['source_playbook_slug'] == null ? null : String(row['source_playbook_slug']),
+      sourceGuidanceSlug:
+        row['source_guidance_slug'] == null ? null : String(row['source_guidance_slug']),
+      sourceEventId:
+        row['source_event_id'] == null ? null : String(row['source_event_id']),
+      sourceIncidentId:
+        row['source_incident_id'] == null ? null : String(row['source_incident_id']),
+      sourceReference:
+        row['source_reference'] == null ? null : String(row['source_reference']),
+      isSystemTemplate: Number(row['is_system_template'] ?? 0) === 1,
+      updatedAtUtc: Number(row['updated_at_utc'] ?? 0),
+    };
+  }
+
+  function mapChecklistTaskRow(row: Record<string, unknown>): PersistedChecklistTask {
+    return {
+      id: String(row['id']),
+      checklistId: String(row['checklist_id']),
+      title: String(row['title']),
+      notes: row['notes'] == null ? null : String(row['notes']),
+      priority: String(row['priority'] ?? 'normal') as Priority,
+      phase: String(row['phase'] ?? 'prepare') as ChecklistPhase,
+      dueOn: row['due_on'] == null ? null : String(row['due_on']),
+      isCompleted: Number(row['is_completed'] ?? 0) === 1,
+      completedAtUtc:
+        row['completed_at_utc'] == null ? null : Number(row['completed_at_utc']),
+      sortOrder: Number(row['sort_order'] ?? 0),
+      updatedAtUtc: Number(row['updated_at_utc'] ?? 0),
+    };
+  }
+
+  function listChecklists(): PersistedChecklist[] {
+    return db
+      .getAll<Record<string, unknown>>(
+        `SELECT * FROM action_checklists
+         WHERE circle_id = ? AND deleted_at_utc IS NULL
+         ORDER BY updated_at_utc DESC, title ASC`,
+        [circleId],
+      )
+      .map(mapChecklistRow);
+  }
+
+  function getChecklistById(id: string): PersistedChecklist | null {
+    const row = db.getFirst<Record<string, unknown>>(
+      `SELECT * FROM action_checklists WHERE id = ? AND deleted_at_utc IS NULL`,
+      [id],
+    );
+    return row ? mapChecklistRow(row) : null;
+  }
+
+  function listChecklistTasks(checklistId?: string): PersistedChecklistTask[] {
+    if (checklistId) {
+      return db
+        .getAll<Record<string, unknown>>(
+          `SELECT * FROM checklist_tasks
+           WHERE checklist_id = ? AND deleted_at_utc IS NULL
+           ORDER BY sort_order ASC, updated_at_utc ASC`,
+          [checklistId],
+        )
+        .map(mapChecklistTaskRow);
+    }
+    return db
+      .getAll<Record<string, unknown>>(
+        `SELECT t.* FROM checklist_tasks t
+         INNER JOIN action_checklists c ON c.id = t.checklist_id
+         WHERE c.circle_id = ? AND c.deleted_at_utc IS NULL AND t.deleted_at_utc IS NULL
+         ORDER BY t.sort_order ASC, t.updated_at_utc ASC`,
+        [circleId],
+      )
+      .map(mapChecklistTaskRow);
+  }
+
+  function touchChecklist(checklistId: string, nowUtc: number): void {
+    db.run(`UPDATE action_checklists SET updated_at_utc = ? WHERE id = ?`, [
+      nowUtc,
+      checklistId,
+    ]);
+  }
+
+  function createChecklist(
+    input: {
+      id?: string;
+      slug?: string | null;
+      category: ChecklistCategoryId;
+      title: string;
+      description?: string;
+      phase: ChecklistPhase;
+      sourcePlaybookSlug?: string | null;
+      sourceGuidanceSlug?: string | null;
+      sourceEventId?: string | null;
+      sourceIncidentId?: string | null;
+      sourceReference?: string | null;
+    },
+    nowUtc: number = Date.now(),
+  ): PersistedChecklist {
+    const validated = validateOrThrow(ChecklistCreateSchema, input, 'Checklist');
+    const id = validated.id ?? makeId('cl');
+    return db.transaction(() => {
+      db.run(
+        `INSERT INTO action_checklists (
+          id, circle_id, slug, category, title, description, phase,
+          source_playbook_slug, source_guidance_slug, source_event_id,
+          source_incident_id, source_reference, is_system_template,
+          updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
+        [
+          id,
+          circleId,
+          validated.slug ?? null,
+          validated.category,
+          validated.title,
+          validated.description,
+          validated.phase,
+          validated.sourcePlaybookSlug ?? null,
+          validated.sourceGuidanceSlug ?? null,
+          validated.sourceEventId ?? null,
+          validated.sourceIncidentId ?? null,
+          validated.sourceReference ?? null,
+          nowUtc,
+        ],
+      );
+      const saved = getChecklistById(id)!;
+      enqueueOutbox('action_checklist', id, 'upsert', saved, nowUtc);
+      return saved;
+    });
+  }
+
+  function createChecklistFromPlaybook(
+    params: {
+      playbook: PlaybookTemplate;
+      category?: ChecklistCategoryId;
+      sourceEventId?: string | null;
+      sourceGuidanceSlug?: string | null;
+    },
+    nowUtc: number = Date.now(),
+  ): { checklist: PersistedChecklist; tasks: PersistedChecklistTask[] } {
+    const { playbook } = params;
+    const categoryMap: Record<PlaybookTemplate['category'], ChecklistCategoryId> = {
+      weather: 'cyclone_preparedness',
+      utility: 'power_outage_preparedness',
+      home_safety: 'fire_safety',
+      natural_hazard: 'earthquake_preparedness',
+      medical: 'medical_preparedness',
+      preparedness: 'general_preparedness',
+    };
+    const phase: ChecklistPhase =
+      playbook.defaultMode === 'immediate' ? 'respond' : 'prepare';
+    const taskDefs = buildChecklistTasksFromPlaybook(playbook);
+
+    return db.transaction(() => {
+      const checklist = createChecklist(
+        {
+          category: params.category ?? categoryMap[playbook.category],
+          title: `${playbook.title} Checklist`,
+          description: `Created from offline playbook v${playbook.version}.`,
+          phase,
+          sourcePlaybookSlug: playbook.slug,
+          sourceGuidanceSlug: params.sourceGuidanceSlug ?? null,
+          sourceEventId: params.sourceEventId ?? null,
+          sourceReference: `Safecal Playbook v${playbook.version} (${playbook.reviewDate})`,
+        },
+        nowUtc,
+      );
+
+      const tasks: PersistedChecklistTask[] = [];
+      taskDefs.forEach((def, idx) => {
+        const taskId = makeId('clt');
+        db.run(
+          `INSERT INTO checklist_tasks (
+            id, checklist_id, title, notes, priority, phase, due_on,
+            is_completed, completed_at_utc, sort_order, updated_at_utc, deleted_at_utc
+          ) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?, NULL)`,
+          [
+            taskId,
+            checklist.id,
+            def.title,
+            def.notes,
+            def.priority,
+            def.phase,
+            idx + 1,
+            nowUtc,
+          ],
+        );
+        tasks.push({
+          id: taskId,
+          checklistId: checklist.id,
+          title: def.title,
+          notes: def.notes,
+          priority: def.priority,
+          phase: def.phase,
+          dueOn: null,
+          isCompleted: false,
+          completedAtUtc: null,
+          sortOrder: idx + 1,
+          updatedAtUtc: nowUtc,
+        });
+      });
+
+      return { checklist, tasks };
+    });
+  }
+
+  function addChecklistTask(
+    input: {
+      checklistId: string;
+      title: string;
+      notes?: string | null;
+      priority?: Priority;
+      phase?: ChecklistPhase;
+      dueOn?: string | null;
+    },
+    nowUtc: number = Date.now(),
+  ): PersistedChecklistTask {
+    const validated = validateOrThrow(ChecklistTaskInputSchema, input, 'Checklist task');
+    return db.transaction(() => {
+      const parent = getChecklistById(validated.checklistId);
+      if (!parent) {
+        throw new DatabaseError({ code: 'DB_NOT_FOUND', message: 'Checklist not found.' });
+      }
+      const existing = listChecklistTasks(validated.checklistId);
+      if (
+        hasDuplicateTaskTitle(
+          existing.map((t) => t.title),
+          validated.title,
+        )
+      ) {
+        throw new DatabaseError({
+          code: 'DB_VALIDATION_FAILED',
+          recoverable: true,
+          message: 'A task with that title already exists in this checklist.',
+        });
+      }
+
+      const maxOrder = existing.reduce((max, t) => Math.max(max, t.sortOrder), 0);
+      const id = validated.id ?? makeId('clt');
+      const saved: PersistedChecklistTask = {
+        id,
+        checklistId: validated.checklistId,
+        title: validated.title,
+        notes: validated.notes ?? null,
+        priority: validated.priority,
+        phase: validated.phase,
+        dueOn: validated.dueOn ?? null,
+        isCompleted: false,
+        completedAtUtc: null,
+        sortOrder: maxOrder + 1,
+        updatedAtUtc: nowUtc,
+      };
+
+      db.run(
+        `INSERT INTO checklist_tasks (
+          id, checklist_id, title, notes, priority, phase, due_on,
+          is_completed, completed_at_utc, sort_order, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, NULL)`,
+        [
+          saved.id,
+          saved.checklistId,
+          saved.title,
+          saved.notes,
+          saved.priority,
+          saved.phase,
+          saved.dueOn,
+          saved.sortOrder,
+          saved.updatedAtUtc,
+        ],
+      );
+      touchChecklist(validated.checklistId, nowUtc);
+      enqueueOutbox('checklist_task', saved.id, 'upsert', saved, nowUtc);
+      return saved;
+    });
+  }
+
+  function updateChecklistTask(
+    taskId: string,
+    patch: {
+      title?: string;
+      notes?: string | null;
+      priority?: Priority;
+      phase?: ChecklistPhase;
+      dueOn?: string | null;
+    },
+    nowUtc: number = Date.now(),
+  ): PersistedChecklistTask {
+    return db.transaction(() => {
+      const row = db.getFirst<Record<string, unknown>>(
+        `SELECT * FROM checklist_tasks WHERE id = ? AND deleted_at_utc IS NULL`,
+        [taskId],
+      );
+      if (!row) {
+        throw new DatabaseError({ code: 'DB_NOT_FOUND', message: 'Checklist task not found.' });
+      }
+      const existing = mapChecklistTaskRow(row);
+      const validated = validateOrThrow(
+        ChecklistTaskInputSchema,
+        {
+          id: existing.id,
+          checklistId: existing.checklistId,
+          title: patch.title ?? existing.title,
+          notes: patch.notes !== undefined ? patch.notes : existing.notes,
+          priority: patch.priority ?? existing.priority,
+          phase: patch.phase ?? existing.phase,
+          dueOn: patch.dueOn !== undefined ? patch.dueOn : existing.dueOn,
+        },
+        'Checklist task update',
+      );
+
+      if (patch.title !== undefined) {
+        const siblings = listChecklistTasks(existing.checklistId).filter((t) => t.id !== taskId);
+        if (
+          hasDuplicateTaskTitle(
+            siblings.map((t) => t.title),
+            validated.title,
+          )
+        ) {
+          throw new DatabaseError({
+            code: 'DB_VALIDATION_FAILED',
+            recoverable: true,
+            message: 'Another task in this checklist already uses that title.',
+          });
+        }
+      }
+
+      const updated: PersistedChecklistTask = {
+        ...existing,
+        title: validated.title,
+        notes: validated.notes ?? null,
+        priority: validated.priority,
+        phase: validated.phase,
+        dueOn: validated.dueOn ?? null,
+        updatedAtUtc: nowUtc,
+      };
+
+      db.run(
+        `UPDATE checklist_tasks SET
+          title = ?, notes = ?, priority = ?, phase = ?, due_on = ?, updated_at_utc = ?
+         WHERE id = ?`,
+        [
+          updated.title,
+          updated.notes,
+          updated.priority,
+          updated.phase,
+          updated.dueOn,
+          updated.updatedAtUtc,
+          taskId,
+        ],
+      );
+      touchChecklist(existing.checklistId, nowUtc);
+      enqueueOutbox('checklist_task', taskId, 'upsert', updated, nowUtc);
+      return updated;
+    });
+  }
+
+  function toggleChecklistTask(taskId: string, nowUtc: number = Date.now()): PersistedChecklistTask {
+    return db.transaction(() => {
+      const row = db.getFirst<Record<string, unknown>>(
+        `SELECT * FROM checklist_tasks WHERE id = ? AND deleted_at_utc IS NULL`,
+        [taskId],
+      );
+      if (!row) {
+        throw new DatabaseError({ code: 'DB_NOT_FOUND', message: 'Checklist task not found.' });
+      }
+      const existing = mapChecklistTaskRow(row);
+      const nextCompleted = !existing.isCompleted;
+      const completedAtUtc = nextCompleted ? nowUtc : null;
+      db.run(
+        `UPDATE checklist_tasks SET is_completed = ?, completed_at_utc = ?, updated_at_utc = ? WHERE id = ?`,
+        [nextCompleted ? 1 : 0, completedAtUtc, nowUtc, taskId],
+      );
+      touchChecklist(existing.checklistId, nowUtc);
+      const updated: PersistedChecklistTask = {
+        ...existing,
+        isCompleted: nextCompleted,
+        completedAtUtc,
+        updatedAtUtc: nowUtc,
+      };
+      enqueueOutbox('checklist_task', taskId, 'upsert', updated, nowUtc);
+      return updated;
+    });
+  }
+
+  function deleteChecklistTask(taskId: string, nowUtc: number = Date.now()): void {
+    db.transaction(() => {
+      const row = db.getFirst<{ checklist_id: string }>(
+        `SELECT checklist_id FROM checklist_tasks WHERE id = ?`,
+        [taskId],
+      );
+      if (!row) return;
+      db.run(
+        `UPDATE checklist_tasks SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?`,
+        [nowUtc, nowUtc, taskId],
+      );
+      touchChecklist(String(row.checklist_id), nowUtc);
+      enqueueOutbox('checklist_task', taskId, 'delete', { deletedAtUtc: nowUtc }, nowUtc);
+    });
+  }
+
+  function reorderChecklistTasks(
+    checklistId: string,
+    orderedTaskIds: readonly string[],
+    nowUtc: number = Date.now(),
+  ): void {
+    db.transaction(() => {
+      orderedTaskIds.forEach((taskId, idx) => {
+        db.run(
+          `UPDATE checklist_tasks SET sort_order = ?, updated_at_utc = ?
+           WHERE id = ? AND checklist_id = ? AND deleted_at_utc IS NULL`,
+          [idx + 1, nowUtc, taskId, checklistId],
+        );
+      });
+      touchChecklist(checklistId, nowUtc);
+    });
+  }
+
+  function resetChecklist(checklistId: string, nowUtc: number = Date.now()): void {
+    db.transaction(() => {
+      db.run(
+        `UPDATE checklist_tasks SET is_completed = 0, completed_at_utc = NULL, updated_at_utc = ?
+         WHERE checklist_id = ? AND deleted_at_utc IS NULL`,
+        [nowUtc, checklistId],
+      );
+      touchChecklist(checklistId, nowUtc);
+    });
+  }
+
+  function deleteChecklist(checklistId: string, nowUtc: number = Date.now()): void {
+    db.transaction(() => {
+      db.run(
+        `UPDATE action_checklists SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?`,
+        [nowUtc, nowUtc, checklistId],
+      );
+      enqueueOutbox('action_checklist', checklistId, 'delete', { deletedAtUtc: nowUtc }, nowUtc);
+    });
+  }
+
   function loadSnapshot(): DatabaseSnapshot {
     return {
       settings: getSettings(),
@@ -1168,6 +1650,8 @@ export function createSafecalRepository(
       vault: listVaultEntries(),
       notifications: listNotifications(),
       guidanceStates: listGuidanceStates(),
+      checklists: listChecklists(),
+      checklistTasks: listChecklistTasks(),
     };
   }
 
@@ -1178,6 +1662,8 @@ export function createSafecalRepository(
         DELETE FROM scheduled_alarms;
         DELETE FROM notifications;
         DELETE FROM guidance_user_state;
+        DELETE FROM checklist_tasks;
+        DELETE FROM action_checklists;
         DELETE FROM action_event_log;
         DELETE FROM incident_actions;
         DELETE FROM incidents;
@@ -1229,6 +1715,18 @@ export function createSafecalRepository(
     listGuidanceStates,
     toggleGuidanceBookmark,
     recordGuidanceView,
+    listChecklists,
+    getChecklistById,
+    listChecklistTasks,
+    createChecklist,
+    createChecklistFromPlaybook,
+    addChecklistTask,
+    updateChecklistTask,
+    toggleChecklistTask,
+    deleteChecklistTask,
+    reorderChecklistTasks,
+    resetChecklist,
+    deleteChecklist,
     loadSnapshot,
     resetUserDataAndReseed,
   };

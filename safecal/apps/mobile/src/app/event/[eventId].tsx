@@ -1,7 +1,10 @@
 import React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { getGuidanceSlugForEventCategory } from '@safecal/core';
+import {
+  getChecklistCategoryForEventCategory,
+  getGuidanceSlugForEventCategory,
+} from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
 import {
   ActionListRow,
@@ -30,6 +33,7 @@ export default function EventDetailsScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const {
     events,
+    checklists,
     notificationsEnabled,
     reminderPlan,
     toggleEventDone,
@@ -205,6 +209,16 @@ export default function EventDetailsScreen() {
           onPress={() =>
             router.push(`/guidance/${getGuidanceSlugForEventCategory(event.category)}`)
           }
+        />
+        <Button
+          label="Open Matching Action Checklist"
+          variant="secondary"
+          leftIcon="listChecks"
+          onPress={() => {
+            const cat = getChecklistCategoryForEventCategory(event.category);
+            const match = checklists.find((c) => c.category === cat);
+            router.push(match ? `/checklist/${match.id}` : '/checklists');
+          }}
         />
         <Button
           label="Delete Event"

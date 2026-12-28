@@ -81,6 +81,8 @@ export interface PersistedNotification {
   createdAtUtc: number;
   read: boolean;
   deepLinkUri: string;
+  isOfficial?: boolean;
+  sourceName?: string | null;
 }
 
 export interface PersistedGuidanceState {
@@ -221,6 +223,13 @@ export function createSafecalRepository(
           row['quiet_hours_start'] == null ? null : String(row['quiet_hours_start']),
         quietHoursEnd:
           row['quiet_hours_end'] == null ? null : String(row['quiet_hours_end']),
+        notifCalendarEnabled: Number(row['notif_calendar_enabled'] ?? 1) === 1,
+        notifChecklistEnabled: Number(row['notif_checklist_enabled'] ?? 1) === 1,
+        notifPreparationEnabled: Number(row['notif_preparation_enabled'] ?? 1) === 1,
+        notifIncidentEnabled: Number(row['notif_incident_enabled'] ?? 1) === 1,
+        notifSoundEnabled: Number(row['notif_sound_enabled'] ?? 1) === 1,
+        notifVibrationEnabled: Number(row['notif_vibration_enabled'] ?? 1) === 1,
+        defaultReminderMin: Number(row['default_reminder_min'] ?? 60),
         lastExportPreview:
           row['last_export_preview'] == null ? null : String(row['last_export_preview']),
         updatedAtUtc: Number(row['updated_at_utc'] ?? 0),
@@ -256,6 +265,13 @@ export function createSafecalRepository(
         digest_hour_local = ?,
         quiet_hours_start = ?,
         quiet_hours_end = ?,
+        notif_calendar_enabled = ?,
+        notif_checklist_enabled = ?,
+        notif_preparation_enabled = ?,
+        notif_incident_enabled = ?,
+        notif_sound_enabled = ?,
+        notif_vibration_enabled = ?,
+        default_reminder_min = ?,
         last_export_preview = ?,
         updated_at_utc = ?
        WHERE id = ?`,
@@ -277,6 +293,13 @@ export function createSafecalRepository(
         merged.digestHourLocal,
         merged.quietHoursStart,
         merged.quietHoursEnd,
+        merged.notifCalendarEnabled ? 1 : 0,
+        merged.notifChecklistEnabled ? 1 : 0,
+        merged.notifPreparationEnabled ? 1 : 0,
+        merged.notifIncidentEnabled ? 1 : 0,
+        merged.notifSoundEnabled ? 1 : 0,
+        merged.notifVibrationEnabled ? 1 : 0,
+        merged.defaultReminderMin,
         merged.lastExportPreview,
         merged.updatedAtUtc,
         DEFAULT_SETTINGS_ID,
@@ -1152,6 +1175,8 @@ export function createSafecalRepository(
         createdAtUtc: Number(row['created_at_utc']),
         read: Number(row['read'] ?? 0) === 1,
         deepLinkUri: String(row['deep_link_uri']),
+        isOfficial: Number(row['is_official'] ?? 0) === 1,
+        sourceName: row['source_name'] == null ? null : String(row['source_name']),
       }));
   }
 
@@ -1171,11 +1196,14 @@ export function createSafecalRepository(
       createdAtUtc: validated.createdAtUtc ?? Date.now(),
       read: validated.read ?? false,
       deepLinkUri: validated.deepLinkUri,
+      isOfficial: validated.isOfficial ?? false,
+      sourceName: validated.sourceName ?? null,
     };
     db.run(
       `INSERT INTO notifications (
-        id, circle_id, title, body, category, created_at_utc, read, deep_link_uri, deleted_at_utc
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        id, circle_id, title, body, category, created_at_utc, read, deep_link_uri,
+        is_official, source_name, deleted_at_utc
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       [
         saved.id,
         circleId,
@@ -1185,6 +1213,8 @@ export function createSafecalRepository(
         saved.createdAtUtc,
         saved.read ? 1 : 0,
         saved.deepLinkUri,
+        saved.isOfficial ? 1 : 0,
+        saved.sourceName ?? null,
       ],
     );
     return saved;
@@ -1200,6 +1230,13 @@ export function createSafecalRepository(
 
   function deleteNotification(id: string, nowUtc: number = Date.now()): void {
     db.run(`UPDATE notifications SET deleted_at_utc = ? WHERE id = ?`, [nowUtc, id]);
+  }
+
+  function clearAllNotifications(nowUtc: number = Date.now()): void {
+    db.run(`UPDATE notifications SET deleted_at_utc = ? WHERE circle_id = ?`, [
+      nowUtc,
+      circleId,
+    ]);
   }
 
   // ── Scheduled Alarm Metadata (64-slot OS tracking) ───────────────────────
@@ -1831,6 +1868,7 @@ export function createSafecalRepository(
     markNotificationRead,
     markAllNotificationsRead,
     deleteNotification,
+    clearAllNotifications,
     replaceScheduledAlarms,
     listScheduledAlarmIds,
     countPendingOutbox,

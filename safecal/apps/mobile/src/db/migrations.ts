@@ -118,6 +118,18 @@ CREATE INDEX IF NOT EXISTS idx_checklist_tasks_due
   ON checklist_tasks(deleted_at_utc, is_completed, due_on);
 `;
 
+const MIGRATION_V6_SQL = `
+ALTER TABLE local_settings ADD COLUMN notif_calendar_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN notif_checklist_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN notif_preparation_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN notif_incident_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN notif_sound_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN notif_vibration_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE local_settings ADD COLUMN default_reminder_min INTEGER NOT NULL DEFAULT 60;
+ALTER TABLE notifications ADD COLUMN is_official INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN source_name TEXT;
+`;
+
 export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
   {
     version: 1,
@@ -148,6 +160,12 @@ export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
     name: '005_emergency_action_checklists',
     sql: MIGRATION_V5_SQL,
     checksum: computeSqlChecksum(MIGRATION_V5_SQL),
+  },
+  {
+    version: 6,
+    name: '006_notification_prefs_and_official_source',
+    sql: MIGRATION_V6_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V6_SQL),
   },
 ];
 

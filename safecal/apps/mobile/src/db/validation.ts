@@ -42,6 +42,13 @@ export const PersistedSettingsSchema = z.object({
   digestHourLocal: z.number().int().min(0).max(23),
   quietHoursStart: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
   quietHoursEnd: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
+  notifCalendarEnabled: z.boolean().default(true),
+  notifChecklistEnabled: z.boolean().default(true),
+  notifPreparationEnabled: z.boolean().default(true),
+  notifIncidentEnabled: z.boolean().default(true),
+  notifSoundEnabled: z.boolean().default(true),
+  notifVibrationEnabled: z.boolean().default(true),
+  defaultReminderMin: z.number().int().min(0).max(10080).default(60),
   lastExportPreview: z.string().nullable(),
   updatedAtUtc: z.number().int().nonnegative(),
 });
@@ -117,6 +124,8 @@ export const NotificationInputSchema = z.object({
   createdAtUtc: z.number().int().optional(),
   read: z.boolean().optional(),
   deepLinkUri: z.string().min(1).max(300),
+  isOfficial: z.boolean().optional(),
+  sourceName: z.string().max(120).nullable().optional(),
 });
 
 export const EventUpsertSchema = CalendarEventSchema.extend({

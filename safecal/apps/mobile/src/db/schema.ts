@@ -42,6 +42,14 @@ export const localSettingsTable = sqliteTable('local_settings', {
   digestHourLocal: integer('digest_hour_local').notNull().default(10),
   quietHoursStart: text('quiet_hours_start'),
   quietHoursEnd: text('quiet_hours_end'),
+  // Added in Migration v6: granular notification preferences
+  notifCalendarEnabled: integer('notif_calendar_enabled').notNull().default(1),
+  notifChecklistEnabled: integer('notif_checklist_enabled').notNull().default(1),
+  notifPreparationEnabled: integer('notif_preparation_enabled').notNull().default(1),
+  notifIncidentEnabled: integer('notif_incident_enabled').notNull().default(1),
+  notifSoundEnabled: integer('notif_sound_enabled').notNull().default(1),
+  notifVibrationEnabled: integer('notif_vibration_enabled').notNull().default(1),
+  defaultReminderMin: integer('default_reminder_min').notNull().default(60),
   lastExportPreview: text('last_export_preview'),
   updatedAtUtc: integer('updated_at_utc').notNull().default(0),
 });
@@ -254,6 +262,8 @@ export const notificationsTable = sqliteTable(
     createdAtUtc: integer('created_at_utc').notNull(),
     read: integer('read').notNull().default(0),
     deepLinkUri: text('deep_link_uri').notNull(),
+    isOfficial: integer('is_official').notNull().default(0),
+    sourceName: text('source_name'),
     deletedAtUtc: integer('deleted_at_utc'),
   },
   (table) => [

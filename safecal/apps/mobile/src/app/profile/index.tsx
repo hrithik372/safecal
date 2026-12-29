@@ -44,6 +44,7 @@ const AVATAR_PRESETS: readonly { id: string; icon: IconName; label: string }[] =
 
 const LANGUAGES: readonly ChipOption<string>[] = [
   { id: 'en', label: 'English' },
+  { id: 'ta', label: 'தமிழ் (Tamil)' },
   { id: 'es', label: 'Español' },
   { id: 'hi', label: 'हिन्दी' },
   { id: 'fr', label: 'Français' },

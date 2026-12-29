@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useI18n } from '@/i18n/I18nProvider';
 import {
   MAX_FONT_SCALE,
   OPACITY,
@@ -18,12 +19,13 @@ import { AppIcon } from './AppIcon';
  */
 export function EmergencyFab() {
   const { palette, shadows, reduceMotion } = useTheme();
+  const { t } = useI18n();
   return (
     <Pressable
       onPress={() => router.push('/modals/quick-playbook-picker')}
       accessibilityRole="button"
-      accessibilityLabel="Start emergency incident"
-      accessibilityHint="Opens quick emergency scenario picker"
+      accessibilityLabel={t('a11y.startIncident')}
+      accessibilityHint={t('a11y.startIncidentHint')}
       style={({ pressed }) => [
         styles.fab,
         shadows.fab,
@@ -36,7 +38,7 @@ export function EmergencyFab() {
     >
       <AppIcon name="alertTriangle" color="#FFFFFF" size={18} strokeWidth={2.4} crisis />
       <Text maxFontSizeMultiplier={1.4} style={[TYPOGRAPHY.button, { color: '#FFFFFF' }]}>
-        Incident
+        {t('dashboard.quickIncident')}
       </Text>
     </Pressable>
   );

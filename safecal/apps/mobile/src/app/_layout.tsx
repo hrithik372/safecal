@@ -6,6 +6,7 @@ import * as Notifications from 'expo-notifications';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SafecalProvider } from '@/store/SafecalStore';
+import { I18nProvider } from '@/i18n/I18nProvider';
 
 function routeFromDeepLink(uri: string): void {
   if (uri.startsWith('safecal://event/')) {
@@ -114,7 +115,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <SafecalProvider>
-          <RootNavigator />
+          <I18nProvider>
+            <RootNavigator />
+          </I18nProvider>
         </SafecalProvider>
       </ThemeProvider>
     </SafeAreaProvider>

@@ -231,6 +231,7 @@ export function ActionListRow({
         onPress={onPress}
         disabled={!onPress}
         accessibilityRole={onPress ? 'button' : 'text'}
+        accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
         style={({ pressed }) => [
           styles.rowMain,
           !onToggleCheck && { paddingLeft: SPACE[4] },
@@ -240,7 +241,7 @@ export function ActionListRow({
         <View style={styles.rowText}>
           <Text
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            numberOfLines={2}
+            numberOfLines={3}
             style={[
               TYPOGRAPHY.bodyStrong,
               {
@@ -254,7 +255,7 @@ export function ActionListRow({
           {subtitle && (
             <Text
               maxFontSizeMultiplier={MAX_FONT_SCALE}
-              numberOfLines={2}
+              numberOfLines={3}
               style={[TYPOGRAPHY.caption, { color: p.textMuted }]}
             >
               {subtitle}
@@ -292,6 +293,9 @@ const styles = StyleSheet.create({
   },
   panelAction: {
     marginTop: SPACE[1],
+  },
+  buttonPaddingY: {
+    paddingVertical: SPACE[2],
   },
   rowContainer: {
     flexDirection: 'row',

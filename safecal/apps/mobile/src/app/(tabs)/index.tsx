@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { GUIDANCE_CATALOG } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
+import { useI18n } from '@/i18n/I18nProvider';
 import {
   ActionListRow,
   ActiveIncidentIndicator,
@@ -45,6 +46,7 @@ function navigateRoute(route: string): void {
 
 export default function HomeDashboardScreen() {
   const { palette, shadows } = useTheme();
+  const { t } = useI18n();
   const {
     user,
     region,
@@ -120,22 +122,22 @@ export default function HomeDashboardScreen() {
     <>
       <Stack.Screen
         options={{
-          title: 'Today',
+          title: t('tabs.todayTitle'),
           headerRight: () => (
             <View style={styles.headerActions}>
               <IconButton
                 icon="bell"
                 accessibilityLabel={
                   unreadCount > 0
-                    ? `Notifications, ${unreadCount} unread`
-                    : 'Notifications'
+                    ? t('a11y.notificationsUnread', { count: unreadCount })
+                    : t('a11y.notifications')
                 }
                 badgeDot={unreadCount > 0}
                 onPress={() => router.push('/notifications')}
               />
               <IconButton
                 icon="user"
-                accessibilityLabel="User profile"
+                accessibilityLabel={t('a11y.userProfile')}
                 onPress={() => router.push('/profile')}
               />
             </View>
@@ -156,7 +158,7 @@ export default function HomeDashboardScreen() {
               ? ` · ${preferredCategories.length} focus`
               : ''}
           </Text>
-          <OfflinePill />
+          <OfflinePill label={t('common.offlineReady')} />
         </View>
 
         {/* Active Incident Banner */}
@@ -166,15 +168,17 @@ export default function HomeDashboardScreen() {
               title={activeIncident.title}
               statusLabel={
                 activeIncident.state === 'paused'
-                  ? 'Paused · Tap to Resume'
-                  : 'Active Incident · Tap to Resume'
+                  ? t('dashboard.pausedIncidentResume')
+                  : t('dashboard.activeIncidentResume')
               }
               onPress={() => router.push(`/incident/${activeIncident.id}`)}
             />
             {summary.activeIncidents.length > 1 && (
               <ActionListRow
-                title={`+${summary.activeIncidents.length - 1} other active/paused incident(s)`}
-                subtitle="Tap to manage all incidents"
+                title={t('dashboard.otherOpenIncidents', {
+                  count: summary.activeIncidents.length - 1,
+                })}
+                subtitle={t('dashboard.tapToManageIncidents')}
                 accentColor={palette.emergency}
                 onPress={() => router.push('/incidents')}
                 showChevron
@@ -190,12 +194,32 @@ export default function HomeDashboardScreen() {
             const fg = isEmerg ? '#FFFFFF' : palette.primary;
             const bg = isEmerg ? palette.emergencyCall : palette.card;
             const border = isEmerg ? palette.emergencyCall : palette.border;
+            const translatedLabel =
+              act.id === 'incident'
+                ? t('dashboard.quickIncident')
+                : act.id === 'contacts'
+                  ? t('dashboard.quickContacts')
+                  : act.id === 'guidance'
+                    ? t('dashboard.quickGuidance')
+                    : act.id === 'supplies'
+                      ? t('dashboard.quickSupplies')
+                      : t('dashboard.quickCalendar');
+            const translatedA11y =
+              act.id === 'incident'
+                ? t('a11y.startIncident')
+                : act.id === 'contacts'
+                  ? t('a11y.openContacts')
+                  : act.id === 'guidance'
+                    ? t('a11y.openGuidance')
+                    : act.id === 'supplies'
+                      ? t('a11y.manageSupplies')
+                      : t('a11y.openCalendar');
             return (
               <Pressable
                 key={act.id}
                 onPress={() => navigateRoute(act.route)}
                 accessibilityRole="button"
-                accessibilityLabel={act.accessibilityLabel}
+                accessibilityLabel={translatedA11y}
                 style={({ pressed }) => [
                   styles.quickTile,
                   !isEmerg && shadows.card,
@@ -208,11 +232,11 @@ export default function HomeDashboardScreen() {
               >
                 <AppIcon name={act.icon} color={fg} size={20} strokeWidth={2.2} crisis={isEmerg} />
                 <Text
-                  maxFontSizeMultiplier={1.25}
-                  numberOfLines={1}
-                  style={[TYPOGRAPHY.caption, { color: fg, fontWeight: '600' }]}
+                  maxFontSizeMultiplier={1.4}
+                  numberOfLines={2}
+                  style={[TYPOGRAPHY.caption, { color: fg, fontWeight: '600', textAlign: 'center' }]}
                 >
-                  {act.label}
+                  {translatedLabel}
                 </Text>
               </Pressable>
             );
@@ -223,8 +247,8 @@ export default function HomeDashboardScreen() {
         {summary.alerts.length > 0 && (
           <>
             <SectionHeader
-              title={`Alerts & Attention (${summary.totalAlertsCount})`}
-              actionLabel="Notifications"
+              title={t('dashboard.alertsTitle', { count: summary.totalAlertsCount })}
+              actionLabel={t('a11y.notifications')}
               onAction={() => router.push('/notifications')}
             />
             <View style={styles.list}>
@@ -252,8 +276,8 @@ export default function HomeDashboardScreen() {
 
         {/* Preparedness Summary (actual stored counts — no fabricated scores) */}
         <SectionHeader
-          title="Preparedness Summary"
-          actionLabel="Binder"
+          title={t('dashboard.preparednessTitle')}
+          actionLabel={t('dashboard.binderAction')}
           onAction={() => router.push('/binder')}
         />
         <Card style={{ gap: SPACE[3] }}>
@@ -263,7 +287,7 @@ export default function HomeDashboardScreen() {
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}
               >
-                Household Readiness
+                {t('dashboard.householdReadiness')}
               </Text>
               <Text
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
@@ -274,7 +298,7 @@ export default function HomeDashboardScreen() {
             </View>
             <View style={styles.statsCol}>
               <MetricPill
-                label="Inspections"
+                label={t('dashboard.inspectionsLabel')}
                 value={`${summary.preparedness.upcomingInspectionsCount}`}
                 color={
                   summary.preparedness.upcomingInspectionsCount > 0
@@ -283,7 +307,7 @@ export default function HomeDashboardScreen() {
                 }
               />
               <MetricPill
-                label="Open Events"
+                label={t('dashboard.openEventsLabel')}
                 value={`${summary.preparedness.incompleteEventsCount}`}
               />
             </View>
@@ -291,7 +315,7 @@ export default function HomeDashboardScreen() {
 
           <ProgressBar
             value={readiness.score}
-            accessibilityLabel="Overall household readiness score"
+            accessibilityLabel={t('a11y.readinessProgress')}
           />
 
           <View style={styles.summaryRow}>
@@ -464,10 +488,10 @@ export default function HomeDashboardScreen() {
         <SectionHeader
           title={
             summary.personalizedGuidanceSlugs.length > 0
-              ? 'Guidance for Your Focus Areas'
-              : 'Quick Guidance'
+              ? t('dashboard.guidanceFocusTitle')
+              : t('dashboard.guidanceQuickTitle')
           }
-          actionLabel="All 10 guides"
+          actionLabel={t('dashboard.allGuidesAction')}
           onAction={() => router.push('/(tabs)/guidance')}
         />
         <View style={styles.list}>
@@ -483,29 +507,29 @@ export default function HomeDashboardScreen() {
         </View>
 
         {/* Connected Modules */}
-        <SectionHeader title="Tools & Records" />
+        <SectionHeader title={t('dashboard.toolsTitle')} />
         <View style={styles.list}>
           <ActionListRow
-            title="Incidents & History"
-            subtitle={`${incidents.length} recorded incident(s) · Recovery logs`}
+            title={t('dashboard.incidentsTitle')}
+            subtitle={t('dashboard.incidentsSubtitle', { count: incidents.length })}
             accentColor={activeIncident ? palette.emergency : palette.primary}
             onPress={() => router.push('/incidents')}
             showChevron
           />
           <ActionListRow
-            title={`Regional Emergency Resources (${region.code})`}
+            title={t('dashboard.regionalTitle', { code: region.code })}
             subtitle={
               region.verified
-                ? 'Verified agency directory & official links cached offline'
-                : 'Region not verified yet — confirm local numbers'
+                ? t('dashboard.regionalVerifiedSub')
+                : t('dashboard.regionalUnverifiedSub')
             }
             accentColor={region.verified ? palette.primary : palette.warning}
             onPress={() => router.push('/resources')}
             showChevron
           />
           <ActionListRow
-            title="Emergency Binder & Export"
-            subtitle="Offline PDF binder, .ics calendar & local backup"
+            title={t('dashboard.binderTitle')}
+            subtitle={t('dashboard.binderSubtitle')}
             onPress={() => router.push('/binder')}
             showChevron
           />

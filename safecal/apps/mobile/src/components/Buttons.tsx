@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -120,10 +121,10 @@ export function Button({
       )}
       <Text
         maxFontSizeMultiplier={MAX_FONT_SCALE}
-        numberOfLines={1}
+        numberOfLines={2}
         style={[
           resolvedSize === 'lg' && crisis ? TYPOGRAPHY.buttonCrisis : TYPOGRAPHY.button,
-          { color: c.fg },
+          { color: c.fg, textAlign: 'center', flexShrink: 1 },
         ]}
       >
         {label}
@@ -146,6 +147,7 @@ export interface IconButtonProps {
   disabled?: boolean;
   crisis?: boolean;
   badgeDot?: boolean;
+  accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -163,6 +165,7 @@ export function IconButton({
   disabled = false,
   crisis = false,
   badgeDot = false,
+  accessibilityHint,
   style,
 }: IconButtonProps) {
   const { getPalette } = useTheme();
@@ -174,6 +177,7 @@ export function IconButton({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
       hitSlop={4}
       style={({ pressed }) => [
@@ -189,8 +193,10 @@ export function IconButton({
     >
       <AppIcon name={icon} color={color ?? p.textPrimary} size={size} crisis={crisis} />
       {badgeDot && (
-        <Pressable
+        <View
           pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no"
           style={[styles.dot, { backgroundColor: p.emergency, borderColor: p.card }]}
         />
       )}

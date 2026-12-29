@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { listSupportedRegions, type PreparednessGoal } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
+import { useI18n } from '@/i18n/I18nProvider';
 import {
   ActionListRow,
   Card,
@@ -15,10 +16,11 @@ import {
   type ChipOption,
 } from '@/components/ui';
 import { useTheme, type ThemePreference } from '@/theme/ThemeProvider';
-import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
+import { MAX_FONT_SCALE, SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 const LANGUAGES: readonly ChipOption<string>[] = [
   { id: 'en', label: 'English' },
+  { id: 'ta', label: 'தமிழ் (Tamil)' },
   { id: 'es', label: 'Español' },
   { id: 'hi', label: 'हिन्दी' },
   { id: 'fr', label: 'Français' },
@@ -34,6 +36,7 @@ const GOALS: readonly ChipOption<PreparednessGoal>[] = [
 
 export default function SettingsHubScreen() {
   const { palette, preference, incidentLightOverride } = useTheme();
+  const { t, locale, direction } = useI18n();
   const {
     user,
     regionCode,
@@ -55,42 +58,50 @@ export default function SettingsHubScreen() {
 
   const handleLangChange = (lang: string) => {
     const res = updateUserProfile({ preferredLanguage: lang });
-    if (res.ok) setSavedMsg('Preferred language saved locally (UI translation packs planned).');
+    if (res.ok) setSavedMsg(t('settings.languageSaved'));
   };
 
   const handleGoalChange = (goal: PreparednessGoal) => {
     const res = updateUserProfile({ preparednessGoal: goal });
-    if (res.ok) setSavedMsg('Preparedness goal updated.');
+    if (res.ok) setSavedMsg(t('settings.goalUpdated'));
   };
 
   return (
     <ScreenContainer>
       {savedMsg && <SuccessMessage message={savedMsg} />}
 
-      <SectionHeader title="App Preferences" />
+      <SectionHeader title={t('settings.appPreferences')} />
       <Card style={{ gap: SPACE[3] }}>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>Appearance</Text>
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}
+        >
+          {t('settings.appearance')}
+        </Text>
         <FilterChips<ThemePreference>
           scrollable={false}
           value={preference}
           onChange={setThemePreference}
           options={[
-            { id: 'system', label: 'System' },
-            { id: 'light', label: 'Light' },
-            { id: 'dark', label: 'Dark' },
+            { id: 'system', label: t('settings.themeSystem') },
+            { id: 'light', label: t('settings.themeLight') },
+            { id: 'dark', label: t('settings.themeDark') },
           ]}
         />
         <ToggleRow
-          label="Outdoor Incident Light Mode"
-          description="Switches active Incident Mode to high-contrast light for bright sunlight."
+          label={t('settings.outdoorLightMode')}
+          description={t('settings.outdoorLightDesc')}
           value={incidentLightOverride}
           onValueChange={setIncidentLightMode}
         />
       </Card>
 
       <Card style={{ gap: SPACE[3] }}>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-          Language & Preparedness Goal
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}
+        >
+          {t('settings.languageGoalTitle')}
         </Text>
         <FilterChips
           scrollable={false}
@@ -104,14 +115,28 @@ export default function SettingsHubScreen() {
           onChange={handleGoalChange}
           options={GOALS}
         />
-        <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
-          Language preference is stored offline; UI strings remain English until translation packs are added.
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}
+        >
+          {t('settings.languageNote')} ({locale.toUpperCase()} · {direction.toUpperCase()})
         </Text>
+        {locale === 'ta' && (
+          <Text
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={[TYPOGRAPHY.caption, { color: palette.warning }]}
+          >
+            {t('safety.translationReviewNote')}
+          </Text>
+        )}
       </Card>
 
       <Card style={{ gap: SPACE[3] }}>
-        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-          Safety & Region
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}
+        >
+          {t('settings.safetyRegionTitle')}
         </Text>
         <FilterChips
           scrollable={false}
@@ -120,42 +145,42 @@ export default function SettingsHubScreen() {
           options={regions.map((r) => ({ id: r.code, label: `${r.code} · ${r.emergencyNumber}` }))}
         />
         <ToggleRow
-          label="Keep Screen Awake"
-          description="Prevents auto-lock while Incident Mode is active."
+          label={t('settings.keepScreenAwake')}
+          description={t('settings.keepScreenAwakeDesc')}
           value={wakeLockEnabled}
           onValueChange={setWakeLockEnabled}
         />
       </Card>
 
-      <SectionHeader title="Account, Privacy & Data" />
+      <SectionHeader title={t('settings.accountPrivacyData')} />
       <View style={{ gap: SPACE[2] }}>
         <ActionListRow
-          title="Profile & Household Members"
+          title={t('settings.profileHousehold')}
           subtitle={`${user.displayName} · Local offline profile`}
           onPress={() => router.push('/profile')}
           showChevron
         />
         <ActionListRow
-          title="Notifications & Alarm Slots"
-          subtitle={`${scheduledAlarms.length} / 64 iOS slots · Categories & quiet hours`}
+          title={t('settings.notificationsSlots')}
+          subtitle={`${scheduledAlarms.length} / 64 iOS slots`}
           onPress={() => router.push('/settings/notifications')}
           showChevron
         />
         <ActionListRow
-          title="Privacy, Permissions & Security"
+          title={t('settings.privacyPermissions')}
           subtitle="App permissions, vault lock & DB integrity"
           onPress={() => router.push('/settings/security')}
           showChevron
         />
         <ActionListRow
-          title="Data Export, Backup & Deletion"
+          title={t('settings.dataBackupDelete')}
           subtitle=".ics, PDF binder, local JSON backup/restore & clear data"
           onPress={() => router.push('/settings/data')}
           showChevron
         />
         <ActionListRow
-          title="About, Help & Support"
-          subtitle={`Safecal v${appVersion} (schema v${schemaVersion}) · Offline guides`}
+          title={t('settings.aboutHelpSupport')}
+          subtitle={`Safecal v${appVersion} (schema v${schemaVersion})`}
           onPress={() => router.push('/support')}
           showChevron
         />

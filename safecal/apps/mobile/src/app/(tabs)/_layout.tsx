@@ -5,10 +5,12 @@ import { EmergencyFab } from '@/components/EmergencyFab';
 import { ActiveIncidentIndicator, AppIcon, InfoPanel, UndoSnackbar } from '@/components/ui';
 import { useSafecal } from '@/store/SafecalStore';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useI18n } from '@/i18n/I18nProvider';
 import { SPACE, TOUCH_TARGET } from '@/theme/tokens';
 
 export default function TabsLayout() {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { activeIncident, undoBanner, dismissUndo, writeError, clearWriteError } = useSafecal();
 
   return (
@@ -32,14 +34,16 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="index"
           options={{
-            title: 'Home',
+            title: t('tabs.home'),
+            tabBarAccessibilityLabel: t('tabs.home'),
             tabBarIcon: ({ color, size }) => <AppIcon name="home" color={color} size={size} />,
           }}
         />
         <Tabs.Screen
           name="calendar/index"
           options={{
-            title: 'Calendar',
+            title: t('tabs.calendar'),
+            tabBarAccessibilityLabel: t('tabs.calendar'),
             tabBarIcon: ({ color, size }) => (
               <AppIcon name="calendar" color={color} size={size} />
             ),
@@ -48,7 +52,8 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="guidance/index"
           options={{
-            title: 'Guidance',
+            title: t('tabs.guidance'),
+            tabBarAccessibilityLabel: t('tabs.guidance'),
             tabBarIcon: ({ color, size }) => (
               <AppIcon name="bookOpen" color={color} size={size} />
             ),
@@ -57,7 +62,8 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="vault/index"
           options={{
-            title: 'Vault',
+            title: t('tabs.vault'),
+            tabBarAccessibilityLabel: t('tabs.vault'),
             tabBarIcon: ({ color, size }) => <AppIcon name="shield" color={color} size={size} />,
           }}
         />

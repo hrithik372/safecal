@@ -20,6 +20,7 @@ import {
   type Priority,
 } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
+import { useI18n } from '@/i18n/I18nProvider';
 import { confirmAndCall } from '@/features/contacts/callHelper';
 import { EVENT_CATEGORIES, getCategoryMeta } from '@/features/calendar/categories';
 import {
@@ -86,6 +87,7 @@ const SEVERITY_OPTIONS: readonly ChipOption<Priority>[] = [
 export default function IncidentModeScreen() {
   const { incidentId } = useLocalSearchParams<{ incidentId: string }>();
   const { incidentPalette, incidentLightOverride } = useTheme();
+  const { t } = useI18n();
   const {
     incidents,
     incidentActions,
@@ -328,7 +330,7 @@ export default function IncidentModeScreen() {
         <IconButton
           icon="edit"
           crisis
-          accessibilityLabel="Edit incident details and safety notes"
+          accessibilityLabel={t('a11y.editIncidentDetails')}
           backgroundColor={incidentPalette.elevated}
           borderColor={incidentPalette.border}
           onPress={openEdit}
@@ -336,7 +338,7 @@ export default function IncidentModeScreen() {
         <IconButton
           icon="bookOpen"
           crisis
-          accessibilityLabel="Open emergency guidance"
+          accessibilityLabel={t('a11y.openGuidance')}
           backgroundColor={incidentPalette.elevated}
           borderColor={incidentPalette.border}
           onPress={() => router.push(`/guidance/${fallbackGuidanceSlug}`)}
@@ -344,7 +346,7 @@ export default function IncidentModeScreen() {
         <IconButton
           icon="x"
           crisis
-          accessibilityLabel="Exit Incident Mode"
+          accessibilityLabel={t('a11y.exitIncidentMode')}
           backgroundColor={incidentPalette.elevated}
           borderColor={incidentPalette.border}
           onPress={promptExit}
@@ -437,7 +439,7 @@ export default function IncidentModeScreen() {
               variant="success"
               size="lg"
               leftIcon="check"
-              label="MARK STEP DONE"
+              label={t('incident.markStepDone')}
               onPress={() => {
                 updateActionState(currentStep.id, 'done');
                 const allWillBeDone = actions.every(
@@ -667,7 +669,7 @@ export default function IncidentModeScreen() {
           crisis
           variant="emergency"
           leftIcon="checkCircle"
-          label="End & Resolve Incident"
+          label={t('incident.endResolve')}
           onPress={confirmEndIncident}
         />
       </ScreenContainer>

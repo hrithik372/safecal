@@ -286,6 +286,12 @@ export default function EmergencyContactsScreen() {
                   { id: 'GLOBAL', label: 'Other / Unverified' },
                 ]}
               />
+              <Button
+                label="Browse All Official Regional Resources"
+                variant="secondary"
+                leftIcon="globe"
+                onPress={() => router.push('/resources')}
+              />
             </Card>
 
             {region.verified ? (

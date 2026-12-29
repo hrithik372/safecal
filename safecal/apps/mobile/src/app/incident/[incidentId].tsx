@@ -650,6 +650,14 @@ export default function IncidentModeScreen() {
         <Button
           crisis
           variant="outline"
+          leftIcon="globe"
+          label={`Regional Resources (${region.code})`}
+          onPress={() => router.push('/resources')}
+        />
+
+        <Button
+          crisis
+          variant="outline"
           leftIcon="refresh"
           label="Open Recovery & Incident Log"
           onPress={() => router.push(`/incident/${incident.id}/recovery`)}

@@ -110,6 +110,14 @@ export default function GuidanceLibraryScreen() {
           tone="safety"
           title="Offline Guidance Ready"
           message={`All 10 core safety guides & 8 playbooks work offline. External agency reference links require internet. Emergency number (${region.code}): ${region.emergencyNumber}.`}
+          action={
+            <ActionListRow
+              title="Browse Verified Regional Resources"
+              subtitle="Official disaster, weather, fire, police & medical agencies"
+              onPress={() => router.push('/resources')}
+              showChevron
+            />
+          }
         />
 
         {showCategoryGrid && recommendedEntries.length > 0 && (

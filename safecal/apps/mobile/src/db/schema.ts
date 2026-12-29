@@ -392,6 +392,27 @@ export const householdMembersTable = sqliteTable(
   ],
 );
 
+// Added in Migration v9: offline cache of verified regional emergency resources
+export const regionalResourcesCacheTable = sqliteTable(
+  'regional_resources_cache',
+  {
+    id: text('id').primaryKey(),
+    regionCode: text('region_code').notNull(),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    agencyName: text('agency_name').notNull(),
+    phone: text('phone'),
+    officialUrl: text('official_url').notNull(),
+    offlineSummary: text('offline_summary').notNull(),
+    verifiedAt: text('verified_at').notNull(),
+    status: text('status').notNull().default('verified'),
+    cachedAtUtc: integer('cached_at_utc').notNull(),
+  },
+  (table) => [
+    index('idx_regional_resources_region').on(table.regionCode, table.category),
+  ],
+);
+
 export const drizzleSchema = {
   schemaMigrationsTable,
   localSettingsTable,
@@ -411,6 +432,7 @@ export const drizzleSchema = {
   actionChecklistsTable,
   checklistTasksTable,
   householdMembersTable,
+  regionalResourcesCacheTable,
 };
 
 /**

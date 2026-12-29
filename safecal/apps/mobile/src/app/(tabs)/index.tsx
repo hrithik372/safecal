@@ -304,6 +304,13 @@ export default function HomeDashboardScreen() {
           onPress={() => router.push('/incidents')}
           showChevron
         />
+        <ActionListRow
+          title="Regional Emergency Resources"
+          subtitle="Verified agencies, police, fire, EMS, weather & disaster links cached offline."
+          accentColor={palette.primary}
+          onPress={() => router.push('/resources')}
+          showChevron
+        />
       </ScreenContainer>
     </>
   );

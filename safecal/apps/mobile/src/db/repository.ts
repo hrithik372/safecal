@@ -24,6 +24,9 @@ import {
   type PreparednessGoal,
   type Priority,
   type RankedAlarm,
+  type RegionalResource,
+  type RegionalResourceCategory,
+  type ResourceVerificationStatus,
 } from '@safecal/core';
 import type { SqliteExecutor } from './adapter';
 import { DatabaseError } from './errors';
@@ -141,6 +144,7 @@ export interface DatabaseSnapshot {
   checklists: PersistedChecklist[];
   checklistTasks: PersistedChecklistTask[];
   householdMembers: HouseholdMember[];
+  regionalResources: Array<RegionalResource & { cachedAtUtc: number }>;
 }
 
 export interface IntegrityCheckResult {
@@ -2276,6 +2280,74 @@ export function createSafecalRepository(
     });
   }
 
+  // ── Verified Regional Emergency Resources Cache (Migration v9) ───────────
+  function listRegionalResources(
+    regionCode?: string,
+  ): Array<RegionalResource & { cachedAtUtc: number }> {
+    const rows = regionCode
+      ? db.getAll<Record<string, unknown>>(
+          `SELECT * FROM regional_resources_cache WHERE region_code = ? ORDER BY category ASC, title ASC`,
+          [regionCode.trim().toUpperCase() === 'GB' ? 'UK' : regionCode.trim().toUpperCase()],
+        )
+      : db.getAll<Record<string, unknown>>(
+          `SELECT * FROM regional_resources_cache ORDER BY region_code ASC, category ASC, title ASC`,
+        );
+
+    return rows.map((row) => ({
+      id: String(row['id']),
+      regionCode: String(row['region_code']),
+      category: String(row['category']) as RegionalResourceCategory,
+      title: String(row['title']),
+      agencyName: String(row['agency_name']),
+      phone: row['phone'] == null ? null : String(row['phone']),
+      officialUrl: String(row['official_url']),
+      offlineSummary: String(row['offline_summary']),
+      verifiedAt: String(row['verified_at']),
+      status: String(row['status'] ?? 'verified') as ResourceVerificationStatus,
+      cachedAtUtc: Number(row['cached_at_utc'] ?? 0),
+    }));
+  }
+
+  function cacheRegionalResources(
+    items: readonly RegionalResource[],
+    nowUtc: number = Date.now(),
+  ): void {
+    db.transaction(() => {
+      for (const res of items) {
+        db.run(
+          `INSERT INTO regional_resources_cache (
+            id, region_code, category, title, agency_name, phone,
+            official_url, offline_summary, verified_at, status, cached_at_utc
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            region_code = excluded.region_code,
+            category = excluded.category,
+            title = excluded.title,
+            agency_name = excluded.agency_name,
+            phone = excluded.phone,
+            official_url = excluded.official_url,
+            offline_summary = excluded.offline_summary,
+            verified_at = excluded.verified_at,
+            status = excluded.status,
+            cached_at_utc = excluded.cached_at_utc`,
+          [
+            res.id,
+            res.regionCode,
+            res.category,
+            res.title,
+            res.agencyName,
+            res.phone,
+            res.officialUrl,
+            res.offlineSummary,
+            res.verifiedAt,
+            res.status,
+            nowUtc,
+          ],
+        );
+      }
+    });
+  }
+
   function loadSnapshot(): DatabaseSnapshot {
     return {
       settings: getSettings(),
@@ -2290,6 +2362,7 @@ export function createSafecalRepository(
       checklists: listChecklists(),
       checklistTasks: listChecklistTasks(),
       householdMembers: listHouseholdMembers(),
+      regionalResources: listRegionalResources(),
     };
   }
 
@@ -2418,6 +2491,8 @@ export function createSafecalRepository(
     listHouseholdMembers,
     upsertHouseholdMember,
     deleteHouseholdMember,
+    listRegionalResources,
+    cacheRegionalResources,
     loadSnapshot,
     clearDataCategory,
     resetUserDataAndReseed,

@@ -163,6 +163,24 @@ CREATE INDEX IF NOT EXISTS idx_household_members_order
   ON household_members(circle_id, deleted_at_utc, sort_order);
 `;
 
+const MIGRATION_V9_SQL = `
+CREATE TABLE IF NOT EXISTS regional_resources_cache (
+  id TEXT PRIMARY KEY,
+  region_code TEXT NOT NULL,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  agency_name TEXT NOT NULL,
+  phone TEXT,
+  official_url TEXT NOT NULL,
+  offline_summary TEXT NOT NULL,
+  verified_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'verified',
+  cached_at_utc INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_regional_resources_region
+  ON regional_resources_cache(region_code, category);
+`;
+
 export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
   {
     version: 1,
@@ -211,6 +229,12 @@ export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
     name: '008_profile_personalization_and_household',
     sql: MIGRATION_V8_SQL,
     checksum: computeSqlChecksum(MIGRATION_V8_SQL),
+  },
+  {
+    version: 9,
+    name: '009_regional_resources_cache',
+    sql: MIGRATION_V9_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V9_SQL),
   },
 ];
 

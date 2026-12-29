@@ -70,6 +70,7 @@ function RootNavigator() {
         <Stack.Screen name="contacts/[contactId]" options={{ title: 'Contact Details' }} />
         <Stack.Screen name="incidents/index" options={{ title: 'Incidents & History' }} />
         <Stack.Screen name="binder/index" options={{ title: 'Emergency Binder' }} />
+        <Stack.Screen name="resources/index" options={{ title: 'Regional Resources' }} />
         <Stack.Screen
           name="incident/[incidentId]"
           options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }}

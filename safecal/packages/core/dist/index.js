@@ -1,5 +1,6 @@
 export * from './schemas/domain.js';
 export * from './regions/registry.js';
+export * from './regions/resources.js';
 export * from './playbooks/starterPlaybooks.js';
 export * from './playbooks/engine.js';
 export * from './guidance/catalog.js';

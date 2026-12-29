@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
+  REGIONAL_RESOURCES,
   STARTER_PLAYBOOKS,
   calculateChecklistProgress,
   calculateReadinessScore,
@@ -29,6 +30,7 @@ import {
   type RankedAlarm,
   type ReadinessResult,
   type RegionConfig,
+  type RegionalResource,
   type SafecalErrorCode,
 } from '@safecal/core';
 import { buildReminderPlan, type ReminderPlan } from '@/services/reminders';
@@ -118,6 +120,7 @@ export interface StoreState {
   checklists: PersistedChecklist[];
   checklistTasks: PersistedChecklistTask[];
   householdMembers: HouseholdMember[];
+  regionalResources: Array<RegionalResource & { cachedAtUtc: number }>;
   lastExportPreview: string | null;
   undoBanner: { message: string; undo: () => void } | null;
 }
@@ -463,6 +466,7 @@ const INITIAL_EMPTY_STATE: StoreState = {
   checklists: [],
   checklistTasks: [],
   householdMembers: [],
+  regionalResources: [],
   lastExportPreview: null,
   undoBanner: null,
 };
@@ -525,6 +529,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         checklists: snap.checklists,
         checklistTasks: snap.checklistTasks,
         householdMembers: snap.householdMembers,
+        regionalResources:
+          snap.regionalResources.length > 0
+            ? snap.regionalResources
+            : REGIONAL_RESOURCES.map((r) => ({ ...r, cachedAtUtc: 0 })),
       }));
     },
     [setIncidentOverrideContext, setThemePrefContext],
@@ -551,6 +559,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         checklists: snap.checklists,
         checklistTasks: snap.checklistTasks,
         householdMembers: snap.householdMembers,
+        regionalResources:
+          snap.regionalResources.length > 0
+            ? snap.regionalResources
+            : REGIONAL_RESOURCES.map((r) => ({ ...r, cachedAtUtc: 0 })),
         ...extra,
       }));
     },

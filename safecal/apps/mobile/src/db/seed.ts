@@ -1,4 +1,8 @@
-import { STARTER_CHECKLIST_TEMPLATES, STARTER_PLAYBOOKS } from '@safecal/core';
+import {
+  REGIONAL_RESOURCES,
+  STARTER_CHECKLIST_TEMPLATES,
+  STARTER_PLAYBOOKS,
+} from '@safecal/core';
 import type { SqliteExecutor } from './adapter';
 
 export const DEFAULT_CIRCLE_ID = 'personal';
@@ -411,6 +415,39 @@ export function seedDatabaseIfNeeded(
             ],
           );
         });
+      }
+    }
+
+    // Cache verified regional emergency resources locally for offline access (v9)
+    const hasResourcesTable = db.getFirst<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'regional_resources_cache'`,
+    );
+    if (hasResourcesTable) {
+      const existingResCount = db.getFirst<{ cnt: number }>(
+        `SELECT COUNT(*) AS cnt FROM regional_resources_cache`,
+      );
+      if (Number(existingResCount?.cnt ?? 0) === 0) {
+        for (const res of REGIONAL_RESOURCES) {
+          db.run(
+            `INSERT OR IGNORE INTO regional_resources_cache (
+              id, region_code, category, title, agency_name, phone,
+              official_url, offline_summary, verified_at, status, cached_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              res.id,
+              res.regionCode,
+              res.category,
+              res.title,
+              res.agencyName,
+              res.phone,
+              res.officialUrl,
+              res.offlineSummary,
+              res.verifiedAt,
+              res.status,
+              now,
+            ],
+          );
+        }
       }
     }
 

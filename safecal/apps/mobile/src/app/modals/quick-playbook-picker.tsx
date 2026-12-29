@@ -28,6 +28,41 @@ const SEVERITY_OPTIONS: readonly ChipOption<Priority>[] = [
   { id: 'normal', label: 'Normal' },
 ];
 
+const START_OFFSET_OPTIONS: readonly ChipOption<string>[] = [
+  { id: '0', label: 'Now' },
+  { id: '15', label: '15m ago' },
+  { id: '30', label: '30m ago' },
+  { id: '60', label: '1h ago' },
+  { id: 'custom', label: 'Exact time' },
+];
+
+function formatLocalDateTimeInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function parseLocalDateTimeInput(raw: string): number | null {
+  const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const d = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (
+    d.getFullYear() !== year ||
+    d.getMonth() !== month - 1 ||
+    d.getDate() !== day ||
+    d.getHours() !== hour ||
+    d.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return d.getTime();
+}
+
 export default function QuickPlaybookPickerModal() {
   const { palette } = useTheme();
   const params = useLocalSearchParams<{
@@ -49,6 +84,10 @@ export default function QuickPlaybookPickerModal() {
   const [severity, setSeverity] = useState<Priority>('critical');
   const [description, setDescription] = useState('');
   const [notes, setNotes] = useState('');
+  const [startOffset, setStartOffset] = useState<string>('0');
+  const [customStartInput, setCustomStartInput] = useState(
+    formatLocalDateTimeInput(Date.now()),
+  );
   const [error, setError] = useState<string | null>(null);
 
   const launchPlaybook = (slug: string) => {
@@ -66,6 +105,27 @@ export default function QuickPlaybookPickerModal() {
       setError('Enter a short title describing the emergency.');
       return;
     }
+
+    const now = Date.now();
+    let startedAtUtc = now;
+    if (startOffset === 'custom') {
+      const parsed = parseLocalDateTimeInput(customStartInput);
+      if (parsed === null) {
+        setError('Enter start time as YYYY-MM-DD HH:MM (e.g., 2026-12-29 10:15).');
+        return;
+      }
+      if (parsed > now + 60_000) {
+        setError('Incident start time cannot be in the future.');
+        return;
+      }
+      startedAtUtc = parsed;
+    } else {
+      const offsetMin = Number(startOffset);
+      if (Number.isFinite(offsetMin) && offsetMin > 0) {
+        startedAtUtc = now - offsetMin * 60_000;
+      }
+    }
+
     setError(null);
     const result = startCustomIncident({
       title: trimmedTitle,
@@ -73,7 +133,7 @@ export default function QuickPlaybookPickerModal() {
       severity,
       description: description.trim() || null,
       notes: notes.trim() || null,
-      startedAtUtc: Date.now(),
+      startedAtUtc,
       sourceCalendarEventId: params.eventId ?? null,
     });
     if (!result.ok) {
@@ -159,6 +219,36 @@ export default function QuickPlaybookPickerModal() {
                 onChange={setSeverity}
                 scrollable={false}
               />
+            </View>
+
+            <View style={{ gap: SPACE[2] }}>
+              <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
+                Incident Start Time
+              </Text>
+              <FilterChips
+                options={START_OFFSET_OPTIONS}
+                value={startOffset}
+                onChange={(next) => {
+                  setStartOffset(next);
+                  if (next === 'custom') {
+                    setCustomStartInput(formatLocalDateTimeInput(Date.now()));
+                  }
+                  setError(null);
+                }}
+                scrollable={false}
+              />
+              {startOffset === 'custom' && (
+                <TextField
+                  label="Start Date & Time (YYYY-MM-DD HH:MM)"
+                  value={customStartInput}
+                  onChangeText={(t) => {
+                    setCustomStartInput(t);
+                    setError(null);
+                  }}
+                  placeholder="2026-12-29 10:15"
+                  keyboardType="numbers-and-punctuation"
+                />
+              )}
             </View>
 
             <TextField

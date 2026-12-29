@@ -11,9 +11,10 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   getGuidanceByPlaybookSlug,
+  getGuidanceBySlug,
   getGuidanceSlugForEventCategory,
   type EventCategory,
   type Priority,
@@ -47,6 +48,35 @@ function formatElapsed(ms: number): string {
   return `T+${h}:${m}:${s}`;
 }
 
+function formatLocalDateTimeInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function parseLocalDateTimeInput(raw: string): number | null {
+  const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const d = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (
+    d.getFullYear() !== year ||
+    d.getMonth() !== month - 1 ||
+    d.getDate() !== day ||
+    d.getHours() !== hour ||
+    d.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return d.getTime();
+}
+
+const KEEP_AWAKE_TAG = 'safecal-active-incident';
+
 const SEVERITY_OPTIONS: readonly ChipOption<Priority>[] = [
   { id: 'critical', label: 'Critical' },
   { id: 'high', label: 'High' },
@@ -54,7 +84,6 @@ const SEVERITY_OPTIONS: readonly ChipOption<Priority>[] = [
 ];
 
 export default function IncidentModeScreen() {
-  useKeepAwake();
   const { incidentId } = useLocalSearchParams<{ incidentId: string }>();
   const { incidentPalette, incidentLightOverride } = useTheme();
   const {
@@ -63,6 +92,9 @@ export default function IncidentModeScreen() {
     region,
     contacts,
     favoriteContacts,
+    wakeLockEnabled,
+    writeError,
+    clearWriteError,
     updateActionState,
     updateIncidentDetails,
     addIncidentAction,
@@ -70,6 +102,14 @@ export default function IncidentModeScreen() {
     resumeIncident,
     resolveIncident,
   } = useSafecal();
+
+  useEffect(() => {
+    if (!wakeLockEnabled) return;
+    void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    return () => {
+      void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
+    };
+  }, [wakeLockEnabled]);
 
   const incident = incidents.find((i) => i.id === incidentId);
   const actions = useMemo(
@@ -86,6 +126,7 @@ export default function IncidentModeScreen() {
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState<EventCategory>('general');
   const [editSeverity, setEditSeverity] = useState<Priority>('high');
+  const [editStartInput, setEditStartInput] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
@@ -177,9 +218,9 @@ export default function IncidentModeScreen() {
   }
 
   const catMeta = getCategoryMeta(incident.category ?? 'general');
-  const guidanceEntry = incident.playbookSlug
-    ? getGuidanceByPlaybookSlug(incident.playbookSlug)
-    : undefined;
+  const guidanceEntry =
+    (incident.playbookSlug ? getGuidanceByPlaybookSlug(incident.playbookSlug) : undefined) ??
+    getGuidanceBySlug(getGuidanceSlugForEventCategory(incident.category ?? 'general'));
   const fallbackGuidanceSlug =
     guidanceEntry?.slug ?? getGuidanceSlugForEventCategory(incident.category ?? 'general');
 
@@ -199,6 +240,7 @@ export default function IncidentModeScreen() {
     setEditTitle(incident.title);
     setEditCategory(incident.category ?? 'general');
     setEditSeverity(incident.severity ?? 'high');
+    setEditStartInput(formatLocalDateTimeInput(incident.startedAtUtc ?? incident.anchorTimeUtc));
     setEditDesc(incident.description ?? '');
     setEditNotes(incident.notes ?? '');
     setEditError(null);
@@ -210,10 +252,20 @@ export default function IncidentModeScreen() {
       setEditError('Incident title cannot be empty.');
       return;
     }
+    const parsedStart = parseLocalDateTimeInput(editStartInput);
+    if (parsedStart === null) {
+      setEditError('Enter start time as YYYY-MM-DD HH:MM (e.g., 2026-12-29 10:15).');
+      return;
+    }
+    if (parsedStart > Date.now() + 60_000) {
+      setEditError('Incident start time cannot be in the future.');
+      return;
+    }
     const res = updateIncidentDetails(incident.id, {
       title: editTitle.trim(),
       category: editCategory,
       severity: editSeverity,
+      startedAtUtc: parsedStart,
       description: editDesc.trim() || null,
       notes: editNotes.trim() || null,
     });
@@ -300,6 +352,16 @@ export default function IncidentModeScreen() {
       </View>
 
       <ScreenContainer crisis bottomPadding={SPACE[6]}>
+        {writeError && (
+          <ErrorState
+            crisis
+            title="Local Save Warning"
+            message={writeError}
+            retryLabel="Dismiss"
+            onRetry={clearWriteError}
+          />
+        )}
+
         {incident.state === 'paused' && (
           <Card crisis style={{ borderColor: incidentPalette.warning, borderWidth: 1.5 }}>
             <Text style={[TYPOGRAPHY.bodyStrong, { color: incidentPalette.warning }]}>
@@ -427,6 +489,46 @@ export default function IncidentModeScreen() {
             onPress={() => router.push(`/checklist/${incident.id}`)}
             showChevron
           />
+        )}
+
+        {/* Inline Verified Guidance Summary (strictly separated from user notes) */}
+        {guidanceEntry && (
+          <Card crisis style={{ gap: SPACE[2], borderColor: incidentPalette.primary, borderWidth: 1 }}>
+            <View style={styles.betweenRow}>
+              <View style={styles.badgeRow}>
+                <AppIcon name="shieldCheck" color={incidentPalette.primary} size={15} crisis />
+                <Text style={[TYPOGRAPHY.badge, { color: incidentPalette.primary }]}>
+                  VERIFIED GUIDANCE · {guidanceEntry.title.toUpperCase()}
+                </Text>
+              </View>
+              <Button
+                crisis
+                size="sm"
+                variant="ghost"
+                fullWidth={false}
+                label="Full Guide"
+                onPress={() => router.push(`/guidance/${guidanceEntry.slug}`)}
+              />
+            </View>
+            {guidanceEntry.immediateActions.slice(0, 2).map((act, idx) => (
+              <Text
+                key={`imm-${idx}`}
+                style={[TYPOGRAPHY.caption, { color: incidentPalette.textPrimary }]}
+              >
+                • {act}
+              </Text>
+            ))}
+            {guidanceEntry.avoid.length > 0 && (
+              <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.warning }]}>
+                Avoid: {guidanceEntry.avoid[0]}
+              </Text>
+            )}
+            {guidanceEntry.sources[0] && (
+              <Text style={[TYPOGRAPHY.caption, { color: incidentPalette.textMuted }]}>
+                Source: {guidanceEntry.sources[0].organization} (offline summary)
+              </Text>
+            )}
+          </Card>
         )}
 
         {/* User-entered Incident Details & Safety Notes */}
@@ -621,6 +723,14 @@ export default function IncidentModeScreen() {
                 value={editSeverity}
                 onChange={setEditSeverity}
                 scrollable={false}
+              />
+              <TextField
+                crisis
+                label="Start Time (YYYY-MM-DD HH:MM)"
+                value={editStartInput}
+                onChangeText={setEditStartInput}
+                placeholder="2026-12-29 10:15"
+                keyboardType="numbers-and-punctuation"
               />
               <TextField
                 crisis

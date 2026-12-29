@@ -51,6 +51,8 @@ export default function IncidentRecoveryScreen() {
   const {
     incidents,
     incidentActions,
+    writeError,
+    clearWriteError,
     addEvent,
     updateIncidentDetails,
     reopenIncident,
@@ -135,6 +137,14 @@ export default function IncidentRecoveryScreen() {
     <>
       <Stack.Screen options={{ title: 'Recovery & Log' }} />
       <ScreenContainer>
+        {writeError && (
+          <ErrorState
+            title="Local Save Warning"
+            message={writeError}
+            retryLabel="Dismiss"
+            onRetry={clearWriteError}
+          />
+        )}
         {savedNotice && <SuccessMessage message={savedNotice} />}
 
         {incident.state === 'resolved' ? (

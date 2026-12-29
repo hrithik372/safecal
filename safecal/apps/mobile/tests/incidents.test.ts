@@ -121,11 +121,13 @@ describe('Active Emergency Incident Management (Migration v7)', () => {
       });
       expect(custom.actions.length).toBeGreaterThanOrEqual(3);
 
-      // 3) Update incident details & add custom action step
+      // 3) Update incident details (including custom start time) & add custom action step
+      const adjustedStart = now + 2000;
       repo1.updateIncidentDetails(
         custom.incident.id,
         {
           severity: 'critical',
+          startedAtUtc: adjustedStart,
           notes: 'Water shut off. Waiting for plumber.',
         },
         now + 10_000,
@@ -158,6 +160,8 @@ describe('Active Emergency Incident Management (Migration v7)', () => {
       expect(loaded.title).toBe('Basement Water Leak');
       expect(loaded.category).toBe('flood_rain');
       expect(loaded.severity).toBe('critical');
+      expect(loaded.startedAtUtc).toBe(adjustedStart);
+      expect(loaded.anchorTimeUtc).toBe(adjustedStart);
       expect(loaded.notes).toBe('Water shut off. Waiting for plumber.');
       expect(loaded.state).toBe('resolved');
       expect(loaded.resolvedAtUtc).toBe(now + 35_000);

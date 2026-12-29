@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   STARTER_PLAYBOOKS,
   calculateChecklistProgress,
   calculateReadinessScore,
   exportCalendarToICS,
+  getUnconnectedAlertFeedSnapshot,
   recommendChecklistCategoriesFromEvents,
   resolveRegionConfig,
   type ActionState,
@@ -17,6 +19,7 @@ import {
   type EventChecklistItem,
   type Incident,
   type IncidentAction,
+  type OfficialAlertFeedSnapshot,
   type Phase,
   type PlaybookTemplate,
   type Priority,
@@ -26,6 +29,15 @@ import {
   type SafecalErrorCode,
 } from '@safecal/core';
 import { buildReminderPlan, type ReminderPlan } from '@/services/reminders';
+import {
+  cancelAllSafecalNotifications,
+  configureNotificationHandler,
+  getNotificationPermissionStatus,
+  requestNotificationPermission as requestNativeNotificationPermission,
+  sendImmediateTestNotification,
+  syncOsScheduledNotifications,
+  type NotificationPermissionState,
+} from '@/services/nativeNotifications';
 import {
   DatabaseError,
   initializeSafecalDatabase,
@@ -68,6 +80,13 @@ export interface StoreState {
   regionCode: string;
   selectedHazards: string[];
   notificationsEnabled: boolean;
+  notifCalendarEnabled: boolean;
+  notifChecklistEnabled: boolean;
+  notifPreparationEnabled: boolean;
+  notifIncidentEnabled: boolean;
+  notifSoundEnabled: boolean;
+  notifVibrationEnabled: boolean;
+  defaultReminderMin: number;
   digestDayOfWeek: number;
   digestHourLocal: number;
   quietHoursStart: string | null;
@@ -104,6 +123,13 @@ function settingsToStatePatch(settings: PersistedSettings): Partial<StoreState> 
     regionCode: settings.regionCode,
     selectedHazards: settings.selectedHazards,
     notificationsEnabled: settings.notificationsEnabled,
+    notifCalendarEnabled: settings.notifCalendarEnabled,
+    notifChecklistEnabled: settings.notifChecklistEnabled,
+    notifPreparationEnabled: settings.notifPreparationEnabled,
+    notifIncidentEnabled: settings.notifIncidentEnabled,
+    notifSoundEnabled: settings.notifSoundEnabled,
+    notifVibrationEnabled: settings.notifVibrationEnabled,
+    defaultReminderMin: settings.defaultReminderMin,
     digestDayOfWeek: settings.digestDayOfWeek,
     digestHourLocal: settings.digestHourLocal,
     quietHoursStart: settings.quietHoursStart,
@@ -125,6 +151,12 @@ interface SafecalContextValue extends StoreState {
   readiness: ReadinessResult;
   scheduledAlarms: RankedAlarm[];
   reminderPlan: ReminderPlan;
+  notificationPermission: NotificationPermissionState;
+  notificationSyncError: string | null;
+  officialAlertFeed: OfficialAlertFeedSnapshot;
+  requestNotificationPermissions: () => Promise<NotificationPermissionState>;
+  sendTestNotification: () => Promise<{ ok: boolean; message: string }>;
+  cancelAllScheduledNotifications: () => Promise<void>;
   retryDatabaseInit: () => Promise<void>;
   resetCorruptedDatabase: () => Promise<void>;
   runDatabaseIntegrityCheck: () => IntegrityCheckResult | null;
@@ -140,6 +172,13 @@ interface SafecalContextValue extends StoreState {
   updateUserProfile: (patch: { displayName?: string; email?: string | null }) => void;
   updateNotificationPreferences: (patch: {
     notificationsEnabled?: boolean;
+    notifCalendarEnabled?: boolean;
+    notifChecklistEnabled?: boolean;
+    notifPreparationEnabled?: boolean;
+    notifIncidentEnabled?: boolean;
+    notifSoundEnabled?: boolean;
+    notifVibrationEnabled?: boolean;
+    defaultReminderMin?: number;
     digestDayOfWeek?: number;
     digestHourLocal?: number;
     quietHoursStart?: string | null;
@@ -181,6 +220,7 @@ interface SafecalContextValue extends StoreState {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
+  clearAllNotifications: () => void;
   exportIcs: (redactSensitiveTitles?: boolean) => string;
   dismissUndo: () => void;
   addVaultEntry: (entry: Omit<VaultEntry, 'id' | 'sortOrder'>) => void;
@@ -279,6 +319,13 @@ const INITIAL_EMPTY_STATE: StoreState = {
   regionCode: 'US',
   selectedHazards: [],
   notificationsEnabled: true,
+  notifCalendarEnabled: true,
+  notifChecklistEnabled: true,
+  notifPreparationEnabled: true,
+  notifIncidentEnabled: true,
+  notifSoundEnabled: true,
+  notifVibrationEnabled: true,
+  defaultReminderMin: 60,
   digestDayOfWeek: 6,
   digestHourLocal: 10,
   quietHoursStart: null,
@@ -304,7 +351,29 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
   const { setPreference: setThemePrefContext, setIncidentLightOverride: setIncidentOverrideContext } =
     useTheme();
   const dbRef = useRef<SafecalDatabaseHandle | null>(null);
+  const lastSyncSigRef = useRef<string | null>(null);
   const [state, setState] = useState<StoreState>(INITIAL_EMPTY_STATE);
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermissionState>('undetermined');
+  const [notificationSyncError, setNotificationSyncError] = useState<string | null>(null);
+  const officialAlertFeed = useMemo(() => getUnconnectedAlertFeedSnapshot(), []);
+
+  const refreshNotificationPermission = useCallback(async () => {
+    const status = await getNotificationPermissionStatus();
+    setNotificationPermission(status);
+    return status;
+  }, []);
+
+  useEffect(() => {
+    configureNotificationHandler(state.notifSoundEnabled);
+    void refreshNotificationPermission();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void refreshNotificationPermission();
+      }
+    });
+    return () => sub.remove();
+  }, [refreshNotificationPermission, state.notifSoundEnabled]);
 
   const hydrateFromHandle = useCallback(
     (handle: SafecalDatabaseHandle) => {
@@ -471,22 +540,111 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         events: state.events,
         incidents: state.incidents,
         incidentActions: state.incidentActions,
-        notificationsEnabled: state.notificationsEnabled,
+        checklistTasks: state.checklistTasks,
+        supplies: state.supplies,
+        preferences: {
+          notificationsEnabled: state.notificationsEnabled,
+          calendarEnabled: state.notifCalendarEnabled,
+          checklistEnabled: state.notifChecklistEnabled,
+          preparationEnabled: state.notifPreparationEnabled,
+          incidentEnabled: state.notifIncidentEnabled,
+          soundEnabled: state.notifSoundEnabled,
+          vibrationEnabled: state.notifVibrationEnabled,
+          defaultReminderMin: state.defaultReminderMin,
+          quietHoursStart: state.quietHoursStart,
+          quietHoursEnd: state.quietHoursEnd,
+        },
+        permissionStatus: notificationPermission,
       }),
-    [state.events, state.incidents, state.incidentActions, state.notificationsEnabled],
+    [
+      state.events,
+      state.incidents,
+      state.incidentActions,
+      state.checklistTasks,
+      state.supplies,
+      state.notificationsEnabled,
+      state.notifCalendarEnabled,
+      state.notifChecklistEnabled,
+      state.notifPreparationEnabled,
+      state.notifIncidentEnabled,
+      state.notifSoundEnabled,
+      state.notifVibrationEnabled,
+      state.defaultReminderMin,
+      state.quietHoursStart,
+      state.quietHoursEnd,
+      notificationPermission,
+    ],
   );
   const scheduledAlarms = reminderPlan.alarms;
 
-  // Persist reconciled alarm metadata whenever alarm list changes and DB is ready.
+  // Persist reconciled alarm metadata and sync native OS notifications when changed.
   useEffect(() => {
     const handle = dbRef.current;
     if (!handle || state.dbStatus !== 'ready') return;
+
+    const alarmSig = [
+      notificationPermission,
+      state.notificationsEnabled ? 1 : 0,
+      state.notifSoundEnabled ? 1 : 0,
+      state.notifVibrationEnabled ? 1 : 0,
+      ...scheduledAlarms.map((a) => `${a.targetType}:${a.targetId}@${a.fireAtUtc}`),
+    ].join('|');
+
+    if (lastSyncSigRef.current === alarmSig) return;
+    lastSyncSigRef.current = alarmSig;
+
     try {
       handle.repository.replaceScheduledAlarms(scheduledAlarms);
     } catch {
       // Non-fatal metadata update.
     }
-  }, [scheduledAlarms, state.dbStatus]);
+
+    if (notificationPermission === 'granted') {
+      void syncOsScheduledNotifications(scheduledAlarms, {
+        soundEnabled: state.notifSoundEnabled,
+        vibrationEnabled: state.notifVibrationEnabled,
+      }).then((res) => {
+        setNotificationSyncError(res.error);
+      });
+    } else if (notificationPermission === 'denied' && !state.notificationsEnabled) {
+      void cancelAllSafecalNotifications();
+    }
+  }, [
+    scheduledAlarms,
+    state.dbStatus,
+    state.notificationsEnabled,
+    state.notifSoundEnabled,
+    state.notifVibrationEnabled,
+    notificationPermission,
+  ]);
+
+  const requestNotificationPermissions = useCallback(async () => {
+    const next = await requestNativeNotificationPermission();
+    setNotificationPermission(next);
+    return next;
+  }, []);
+
+  const sendTestNotification = useCallback(async () => {
+    const result = await sendImmediateTestNotification({
+      soundEnabled: state.notifSoundEnabled,
+      vibrationEnabled: state.notifVibrationEnabled,
+    });
+    if (result.ok) {
+      setNotificationPermission('granted');
+    } else {
+      void refreshNotificationPermission();
+    }
+    return result;
+  }, [refreshNotificationPermission, state.notifSoundEnabled, state.notifVibrationEnabled]);
+
+  const cancelAllScheduledNotifications = useCallback(async () => {
+    await cancelAllSafecalNotifications();
+    lastSyncSigRef.current = null;
+    runDbMutation((h) => {
+      h.repository.replaceScheduledAlarms([]);
+      return true;
+    });
+  }, [runDbMutation]);
 
   const setThemePreference = useCallback(
     (pref: ThemePreference) => {
@@ -766,6 +924,14 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshSnapshot, runDbMutation],
   );
+
+  const clearAllNotifications = useCallback(() => {
+    runDbMutation((h) => {
+      h.repository.clearAllNotifications();
+      return true;
+    });
+    refreshSnapshot();
+  }, [refreshSnapshot, runDbMutation]);
 
   const exportIcs = useCallback(
     (redactSensitiveTitles = false) => {
@@ -1126,6 +1292,12 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       readiness,
       scheduledAlarms,
       reminderPlan,
+      notificationPermission,
+      notificationSyncError,
+      officialAlertFeed,
+      requestNotificationPermissions,
+      sendTestNotification,
+      cancelAllScheduledNotifications,
       retryDatabaseInit: initialize,
       resetCorruptedDatabase,
       runDatabaseIntegrityCheck,
@@ -1164,6 +1336,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       markNotificationRead,
       markAllNotificationsRead,
       deleteNotification,
+      clearAllNotifications,
       exportIcs,
       dismissUndo: () => setState((p) => ({ ...p, undoBanner: null })),
       addVaultEntry,
@@ -1201,6 +1374,12 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       readiness,
       scheduledAlarms,
       reminderPlan,
+      notificationPermission,
+      notificationSyncError,
+      officialAlertFeed,
+      requestNotificationPermissions,
+      sendTestNotification,
+      cancelAllScheduledNotifications,
       initialize,
       resetCorruptedDatabase,
       runDatabaseIntegrityCheck,
@@ -1222,6 +1401,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       markNotificationRead,
       markAllNotificationsRead,
       deleteNotification,
+      clearAllNotifications,
       exportIcs,
       addVaultEntry,
       updateVaultEntry,

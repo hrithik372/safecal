@@ -1,12 +1,49 @@
-import React from 'react';
-import { Stack } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Platform } from 'react-native';
+import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as Notifications from 'expo-notifications';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SafecalProvider } from '@/store/SafecalStore';
 
+function routeFromDeepLink(uri: string): void {
+  if (uri.startsWith('safecal://event/')) {
+    router.push(`/event/${uri.replace('safecal://event/', '')}`);
+  } else if (uri.startsWith('safecal://checklist/')) {
+    router.push(`/checklist/${uri.replace('safecal://checklist/', '')}`);
+  } else if (uri.startsWith('safecal://incident/')) {
+    router.push(`/incident/${uri.replace('safecal://incident/', '')}`);
+  } else if (uri.startsWith('safecal://guidance/')) {
+    router.push(`/guidance/${uri.replace('safecal://guidance/', '')}`);
+  } else if (uri === 'safecal://vault') {
+    router.push('/(tabs)/vault');
+  } else if (uri === 'safecal://notifications') {
+    router.push('/notifications');
+  }
+}
+
 function RootNavigator() {
   const { palette, resolvedMode } = useTheme();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let sub: { remove: () => void } | null = null;
+    try {
+      sub = Notifications.addNotificationResponseReceivedListener((response) => {
+        const uri = response?.notification?.request?.content?.data?.deepLinkUri;
+        if (typeof uri === 'string' && uri.length > 0) {
+          routeFromDeepLink(uri);
+        }
+      });
+    } catch {
+      // Ignore on unsupported runtimes
+    }
+    return () => {
+      sub?.remove();
+    };
+  }, []);
+
   return (
     <>
       <StatusBar style={resolvedMode === 'dark' ? 'light' : 'dark'} />

@@ -140,11 +140,13 @@ export function ScreenHeader({
 
 export function SectionHeader({
   title,
+  subtitle,
   actionLabel,
   onAction,
   crisis = false,
 }: {
   title: string;
+  subtitle?: string;
   actionLabel?: string;
   onAction?: () => void;
   crisis?: boolean;
@@ -154,13 +156,23 @@ export function SectionHeader({
 
   return (
     <View style={styles.sectionHeader}>
-      <Text
-        maxFontSizeMultiplier={MAX_FONT_SCALE}
-        accessibilityRole="header"
-        style={[TYPOGRAPHY.sectionTitle, { color: p.textPrimary }]}
-      >
-        {title}
-      </Text>
+      <View style={styles.headerText}>
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          accessibilityRole="header"
+          style={[TYPOGRAPHY.sectionTitle, { color: p.textPrimary }]}
+        >
+          {title}
+        </Text>
+        {subtitle && (
+          <Text
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={[TYPOGRAPHY.caption, { color: p.textMuted }]}
+          >
+            {subtitle}
+          </Text>
+        )}
+      </View>
       {actionLabel && onAction && (
         <Pressable
           onPress={onAction}

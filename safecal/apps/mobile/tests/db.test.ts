@@ -183,7 +183,7 @@ describe('Migrations & idempotent seeding', () => {
     const db = createNodeSqliteExecutor(':memory:');
     try {
       const first = runMigrations(db, SAFECAL_MIGRATIONS, 1000);
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5]);
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6]);
       expect(first.currentVersion).toBe(LATEST_SCHEMA_VERSION);
       expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
@@ -210,11 +210,11 @@ describe('Migrations & idempotent seeding', () => {
         CREATE TABLE temp_should_rollback (id TEXT PRIMARY KEY);
         INVALID SQL SYNTAX HERE;
       `;
-      const withBrokenV6 = [
+      const withBrokenV7 = [
         ...SAFECAL_MIGRATIONS,
-        { version: 6, name: '006_broken', sql: badSql, checksum: computeSqlChecksum(badSql) },
+        { version: 7, name: '007_broken', sql: badSql, checksum: computeSqlChecksum(badSql) },
       ];
-      expect(() => runMigrations(db, withBrokenV6, 2000)).toThrow(DatabaseError);
+      expect(() => runMigrations(db, withBrokenV7, 2000)).toThrow(DatabaseError);
       expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
       const leaked = db.getFirst<{ name: string }>(

@@ -223,8 +223,8 @@ describe('Recurring event projection & reminder planning', () => {
       notificationsEnabled: true,
       nowUtc: now,
     });
-    expect(enabledPlan.status).toBe('native_scheduler_not_linked');
-    expect(enabledPlan.explanation).toContain('expo-notifications');
+    expect(enabledPlan.status).toBe('ready');
+    expect(enabledPlan.explanation).toContain('deduplicated');
     expect(enabledPlan.alarms.every((a) => !a.deepLinkUri.includes('evt-done'))).toBe(true);
     expect(enabledPlan.alarms.every((a) => !a.deepLinkUri.includes('evt-del'))).toBe(true);
 
@@ -238,7 +238,7 @@ describe('SQLite migration v3 & event category/checklist CRUD', () => {
     const db = createMemoryExecutor();
     try {
       const mig = runMigrations(db, SAFECAL_MIGRATIONS, 1000);
-      expect(mig.appliedVersions).toEqual([1, 2, 3, 4, 5]);
+      expect(mig.appliedVersions).toEqual([1, 2, 3, 4, 5, 6]);
       expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
       seedDatabaseIfNeeded(db, { nowUtc: 1000, timezoneIana: 'UTC' });

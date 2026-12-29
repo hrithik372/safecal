@@ -43,9 +43,13 @@ import {
 } from '@/services/nativeNotifications';
 import {
   DatabaseError,
+  createSafecalBackup,
   initializeSafecalDatabase,
   resetCorruptedLocalDatabase,
+  restoreSafecalBackup,
   toSafeDatabaseErrorMessage,
+  validateSafecalBackup,
+  type BackupSummaryCounts,
   type IntegrityCheckResult,
   type PersistedChecklist,
   type PersistedChecklistTask,
@@ -312,6 +316,21 @@ interface SafecalContextValue extends StoreState {
   deleteNotification: (id: string) => void;
   clearAllNotifications: () => void;
   exportIcs: (redactSensitiveTitles?: boolean) => string;
+  createLocalBackupJson: () => { ok: true; json: string; counts: BackupSummaryCounts } | { ok: false; error: string };
+  restoreLocalBackupJson: (
+    rawJson: string,
+  ) => { ok: true; counts: BackupSummaryCounts } | { ok: false; error: string };
+  clearLocalDataCategory: (
+    category:
+      | 'events'
+      | 'incidents'
+      | 'supplies'
+      | 'vault'
+      | 'contacts'
+      | 'notifications'
+      | 'household_members'
+      | 'checklists',
+  ) => { ok: true } | { ok: false; error: string };
   dismissUndo: () => void;
   addVaultEntry: (entry: Omit<VaultEntry, 'id' | 'sortOrder'>) => void;
   updateVaultEntry: (entry: VaultEntry) => void;
@@ -1190,6 +1209,66 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     [state.events, updateSettingsAndRefresh],
   );
 
+  const createLocalBackupJson = useCallback<SafecalContextValue['createLocalBackupJson']>(() => {
+    const handle = dbRef.current;
+    if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+    try {
+      const payload = createSafecalBackup(handle.repository, handle.schemaVersion);
+      return {
+        ok: true,
+        json: JSON.stringify(payload, null, 2),
+        counts: {
+          events: payload.data.events.length,
+          incidents: payload.data.incidents.length,
+          supplies: payload.data.supplies.length,
+          vaultEntries: payload.data.vault.length,
+          checklists: payload.data.checklists.length,
+          checklistTasks: payload.data.checklistTasks.length,
+          householdMembers: payload.data.householdMembers.length,
+          notifications: payload.data.notifications.length,
+        },
+      };
+    } catch (error) {
+      return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+    }
+  }, []);
+
+  const restoreLocalBackupJson = useCallback<SafecalContextValue['restoreLocalBackupJson']>(
+    (rawJson) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      const validated = validateSafecalBackup(rawJson);
+      if (!validated.ok) return { ok: false, error: validated.error };
+      try {
+        const counts = restoreSafecalBackup(
+          handle.executor,
+          handle.repository,
+          validated.payload,
+        );
+        hydrateFromHandle(handle);
+        return { ok: true, counts };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [hydrateFromHandle],
+  );
+
+  const clearLocalDataCategory = useCallback<SafecalContextValue['clearLocalDataCategory']>(
+    (category) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      try {
+        handle.repository.clearDataCategory(category);
+        refreshSnapshot();
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
   const addVaultEntry = useCallback(
     (entry: Omit<VaultEntry, 'id' | 'sortOrder'>) => {
       const saved = runDbMutation((h) =>
@@ -1648,6 +1727,9 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       deleteNotification,
       clearAllNotifications,
       exportIcs,
+      createLocalBackupJson,
+      restoreLocalBackupJson,
+      clearLocalDataCategory,
       dismissUndo: () => setState((p) => ({ ...p, undoBanner: null })),
       addVaultEntry,
       updateVaultEntry,
@@ -1722,6 +1804,9 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       deleteNotification,
       clearAllNotifications,
       exportIcs,
+      createLocalBackupJson,
+      restoreLocalBackupJson,
+      clearLocalDataCategory,
       addVaultEntry,
       updateVaultEntry,
       deleteVaultEntry,

@@ -102,6 +102,81 @@ export async function generateAndShareBinderPdf(params: {
 }
 
 /**
+ * Writes a readable JSON backup file to local cache storage and opens the
+ * native share sheet. Operates completely offline.
+ */
+export async function exportAndShareJsonFile(params: {
+  jsonContent: string;
+  fileName?: string;
+  share?: boolean;
+}): Promise<ExportFileResult> {
+  if (!params.jsonContent.trim()) {
+    return { ok: false, message: 'Backup JSON payload is empty.' };
+  }
+
+  if (Platform.OS === 'web') {
+    return {
+      ok: false,
+      message:
+        'Native JSON file sharing requires an iOS or Android device. Copy the backup text preview below on web.',
+    };
+  }
+
+  try {
+    const dir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+    if (!dir) {
+      return { ok: false, message: 'Local temporary directory is unavailable.' };
+    }
+    const safeName = (params.fileName ?? 'safecal-local-backup.json').replace(
+      /[^a-zA-Z0-9._-]/g,
+      '_',
+    );
+    const fileUri = `${dir}${safeName}`;
+    await FileSystem.writeAsStringAsync(fileUri, params.jsonContent, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+
+    if (params.share !== false) {
+      const shareAvailable = await canShareFiles();
+      if (!shareAvailable) {
+        return {
+          ok: true,
+          uri: fileUri,
+          shared: false,
+          message: 'Backup file saved locally, but native sharing is unavailable on this device.',
+        };
+      }
+      await Sharing.shareAsync(fileUri, {
+        mimeType: 'application/json',
+        dialogTitle: 'Share Safecal Local Backup (.json)',
+        UTI: 'public.json',
+      });
+      return {
+        ok: true,
+        uri: fileUri,
+        shared: true,
+        message: 'Local backup (.json) created offline and opened in share sheet.',
+      };
+    }
+
+    return {
+      ok: true,
+      uri: fileUri,
+      shared: false,
+      message: 'Local backup (.json) saved locally.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Backup export failed: ${err.message}`
+          : 'Unable to export local backup file.',
+    };
+  }
+}
+
+/**
  * Writes an RFC 5545 `.ics` string to local cache storage and opens the native
  * share sheet. Operates completely offline.
  */

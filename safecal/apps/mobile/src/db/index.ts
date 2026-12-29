@@ -6,4 +6,5 @@ export * from './validation';
 export * from './migrations';
 export * from './seed';
 export * from './repository';
+export * from './backup';
 export * from './client';

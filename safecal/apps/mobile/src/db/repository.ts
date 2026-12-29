@@ -2293,6 +2293,47 @@ export function createSafecalRepository(
     };
   }
 
+  function clearDataCategory(
+    category:
+      | 'events'
+      | 'incidents'
+      | 'supplies'
+      | 'vault'
+      | 'contacts'
+      | 'notifications'
+      | 'household_members'
+      | 'checklists',
+  ): void {
+    db.transaction(() => {
+      switch (category) {
+        case 'events':
+          db.exec(`DELETE FROM calendar_events;`);
+          break;
+        case 'incidents':
+          db.exec(`DELETE FROM action_event_log; DELETE FROM incident_actions; DELETE FROM incidents;`);
+          break;
+        case 'supplies':
+          db.exec(`DELETE FROM supply_items;`);
+          break;
+        case 'vault':
+          db.exec(`DELETE FROM vault_entries WHERE kind != 'contact';`);
+          break;
+        case 'contacts':
+          db.exec(`DELETE FROM vault_entries WHERE kind = 'contact';`);
+          break;
+        case 'notifications':
+          db.exec(`DELETE FROM notifications;`);
+          break;
+        case 'household_members':
+          db.exec(`DELETE FROM household_members;`);
+          break;
+        case 'checklists':
+          db.exec(`DELETE FROM checklist_tasks; DELETE FROM action_checklists;`);
+          break;
+      }
+    });
+  }
+
   function resetUserDataAndReseed(nowUtc: number = Date.now()): void {
     db.transaction(() => {
       db.exec(`
@@ -2378,6 +2419,7 @@ export function createSafecalRepository(
     upsertHouseholdMember,
     deleteHouseholdMember,
     loadSnapshot,
+    clearDataCategory,
     resetUserDataAndReseed,
   };
 }

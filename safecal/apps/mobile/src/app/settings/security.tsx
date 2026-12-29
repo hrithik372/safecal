@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { useSafecal } from '@/store/SafecalStore';
 import {
   Button,
@@ -7,11 +7,12 @@ import {
   ErrorState,
   InfoPanel,
   ScreenContainer,
+  SectionHeader,
   SuccessMessage,
   ToggleRow,
 } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
-import { TYPOGRAPHY } from '@/theme/tokens';
+import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 export default function SecuritySettingsScreen() {
   const { palette } = useTheme();
@@ -21,6 +22,8 @@ export default function SecuritySettingsScreen() {
     isDbEncrypted,
     schemaVersion,
     pendingOutboxCount,
+    notificationPermission,
+    requestNotificationPermissions,
     runDatabaseIntegrityCheck,
     resetCorruptedDatabase,
   } = useSafecal();
@@ -37,8 +40,8 @@ export default function SecuritySettingsScreen() {
 
   const confirmReset = () => {
     Alert.alert(
-      'Reset Local Database?',
-      'This deletes all local events, Vault entries, supplies, and incident logs on this device and restores starter defaults.',
+      'Reset All Local Data?',
+      'This deletes all local events, Vault entries, supplies, contacts, household members, checklists, and incident logs on this device and restores starter defaults.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -50,8 +53,63 @@ export default function SecuritySettingsScreen() {
     );
   };
 
+  const permColor =
+    notificationPermission === 'granted'
+      ? palette.primary
+      : notificationPermission === 'denied'
+        ? palette.emergency
+        : palette.textMuted;
+
   return (
     <ScreenContainer>
+      <SectionHeader title="Privacy & App Permissions" />
+      <Card style={{ gap: SPACE[2] }}>
+        <View style={styles.permRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
+              Notifications
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: permColor }]}>
+              Status: {notificationPermission.toUpperCase()} — requested only when scheduling local reminders.
+            </Text>
+          </View>
+          {notificationPermission === 'undetermined' && (
+            <Button
+              label="Allow"
+              size="sm"
+              fullWidth={false}
+              onPress={() => void requestNotificationPermissions()}
+            />
+          )}
+          {notificationPermission === 'denied' && (
+            <Button
+              label="OS Settings"
+              variant="secondary"
+              size="sm"
+              fullWidth={false}
+              onPress={() => void Linking.openSettings()}
+            />
+          )}
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: palette.border }]} />
+        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
+          Location (GPS)
+        </Text>
+        <Text style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}>
+          Not requested. Safecal never collects precise location without explicit permission — emergency regions are manually selected.
+        </Text>
+
+        <View style={[styles.divider, { backgroundColor: palette.border }]} />
+        <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
+          Camera, Photos, Microphone & Device Contacts
+        </Text>
+        <Text style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}>
+          Not requested. Avatars use offline icon presets and contacts are entered manually.
+        </Text>
+      </Card>
+
+      <SectionHeader title="Vault & Local Encryption" />
       <Card>
         <ToggleRow
           icon="lock"
@@ -91,7 +149,7 @@ export default function SecuritySettingsScreen() {
           />
         ))}
 
-      <Card>
+      <Card style={{ gap: SPACE[2] }}>
         <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
           Maintenance & Recovery
         </Text>
@@ -102,7 +160,7 @@ export default function SecuritySettingsScreen() {
           onPress={handleIntegrityCheck}
         />
         <Button
-          label="Reset Local Data"
+          label="Reset All Local Data"
           variant="ghost"
           leftIcon="trash"
           onPress={confirmReset}
@@ -111,3 +169,16 @@ export default function SecuritySettingsScreen() {
     </ScreenContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  permRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACE[2],
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: SPACE[1],
+  },
+});

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { useSafecal } from '@/store/SafecalStore';
+import type { DataConsistencyReport } from '@/db';
 import {
   Button,
   Card,
@@ -24,17 +25,48 @@ export default function SecuritySettingsScreen() {
     pendingOutboxCount,
     notificationPermission,
     requestNotificationPermissions,
-    runDatabaseIntegrityCheck,
+    syncStatus,
+    runConsistencyAudit,
+    repairConsistencyIssues,
+    compactSyncOutbox,
     resetCorruptedDatabase,
   } = useSafecal();
-  const [checkResult, setCheckResult] = useState<{ ok: boolean; detail: string } | null>(
-    null,
-  );
+  const [auditReport, setAuditReport] = useState<DataConsistencyReport | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const handleIntegrityCheck = () => {
-    const res = runDatabaseIntegrityCheck();
+    setActionNotice(null);
+    const res = runConsistencyAudit();
+    if (res) setAuditReport(res);
+  };
+
+  const confirmRepair = () => {
+    Alert.alert(
+      'Repair Safe Consistency Issues?',
+      'This clears dangling event links and removes parentless orphan records. Valid user records are never deleted.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Repair Now',
+          onPress: () => {
+            const res = repairConsistencyIssues();
+            if (res) {
+              setActionNotice(res.summary);
+              const next = runConsistencyAudit();
+              if (next) setAuditReport(next);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleCompactOutbox = () => {
+    const res = compactSyncOutbox();
     if (res) {
-      setCheckResult({ ok: res.ok, detail: `${res.detail} (schema v${res.schemaVersion})` });
+      setActionNotice(
+        `Outbox compacted: removed ${res.removedCount} superseded update(s), ${res.remainingCount} queued.`,
+      );
     }
   };
 
@@ -134,31 +166,44 @@ export default function SecuritySettingsScreen() {
         }
       />
 
-      {checkResult &&
-        (checkResult.ok ? (
+      {actionNotice && <SuccessMessage message={actionNotice} />}
+
+      {auditReport &&
+        (auditReport.healthy ? (
           <SuccessMessage
-            title="Database Integrity Verified"
-            message={`PRAGMA quick_check returned: ${checkResult.detail}`}
+            title="Storage Integrity & Consistency Verified"
+            message={`quick_check: ${auditReport.quickCheckDetail} · Schema v${auditReport.schemaVersion} · 0 orphan records · 0 broken links · 0 duplicate phones · ${auditReport.pendingOutboxCount} queued offline ops.`}
           />
         ) : (
           <ErrorState
-            title="Integrity Check Failed"
-            message={`Result: ${checkResult.detail}`}
-            retryLabel="Reset Local Database"
-            onRetry={confirmReset}
+            title="Consistency Issues Detected"
+            message={auditReport.issues.join(' ')}
+            retryLabel="Repair Safe Issues"
+            onRetry={confirmRepair}
           />
         ))}
 
       <Card style={{ gap: SPACE[2] }}>
         <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
-          Maintenance & Recovery
+          Offline Reliability & Sync Readiness
+        </Text>
+        <Text style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}>
+          Sync Mode: {syncStatus.toUpperCase()} — all data works offline locally with no backend connected.
         </Text>
         <Button
-          label="Run Database Integrity Check"
+          label="Run Full Integrity & Consistency Audit"
           variant="secondary"
           leftIcon="shieldCheck"
           onPress={handleIntegrityCheck}
         />
+        {pendingOutboxCount > 0 && (
+          <Button
+            label={`Compact Pending Queue (${pendingOutboxCount})`}
+            variant="outline"
+            leftIcon="refresh"
+            onPress={handleCompactOutbox}
+          />
+        )}
         <Button
           label="Reset All Local Data"
           variant="ghost"

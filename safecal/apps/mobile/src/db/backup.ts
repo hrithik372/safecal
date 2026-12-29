@@ -263,6 +263,28 @@ export function validateSafecalBackup(rawJson: string):
     };
   }
 
+  // Reject duplicate primary IDs inside any restored collection to avoid silent overwrites.
+  const duplicateCheck = (name: string, ids: string[]): string | null => {
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) return `Duplicate ${name} ID detected in backup: "${id}".`;
+      seen.add(id);
+    }
+    return null;
+  };
+  const dupError =
+    duplicateCheck('event', result.data.data.events.map((e) => e.id)) ??
+    duplicateCheck('incident', result.data.data.incidents.map((i) => i.id)) ??
+    duplicateCheck('incident action', result.data.data.incidentActions.map((a) => a.id)) ??
+    duplicateCheck('checklist', result.data.data.checklists.map((c) => c.id)) ??
+    duplicateCheck('checklist task', result.data.data.checklistTasks.map((t) => t.id)) ??
+    duplicateCheck('vault entry', result.data.data.vault.map((v) => v.id)) ??
+    duplicateCheck('supply item', result.data.data.supplies.map((s) => s.id)) ??
+    duplicateCheck('household member', result.data.data.householdMembers.map((m) => m.id));
+  if (dupError) {
+    return { ok: false, error: dupError };
+  }
+
   return {
     ok: true,
     payload: result.data,

@@ -43,15 +43,21 @@ import {
   syncOsScheduledNotifications,
   type NotificationPermissionState,
 } from '@/services/nativeNotifications';
+import { compactOutboxMutations, type SyncStatus } from '@/services/syncEngine';
 import {
   DatabaseError,
+  auditDatabaseConsistency,
   createSafecalBackup,
   initializeSafecalDatabase,
+  repairSafeConsistencyIssues,
   resetCorruptedLocalDatabase,
   restoreSafecalBackup,
+  retryableDbWrite,
   toSafeDatabaseErrorMessage,
   validateSafecalBackup,
   type BackupSummaryCounts,
+  type ConsistencyRepairResult,
+  type DataConsistencyReport,
   type IntegrityCheckResult,
   type PersistedChecklist,
   type PersistedChecklistTask,
@@ -183,6 +189,10 @@ interface SafecalContextValue extends StoreState {
   retryDatabaseInit: () => Promise<void>;
   resetCorruptedDatabase: () => Promise<void>;
   runDatabaseIntegrityCheck: () => IntegrityCheckResult | null;
+  runConsistencyAudit: () => DataConsistencyReport | null;
+  repairConsistencyIssues: () => ConsistencyRepairResult | null;
+  compactSyncOutbox: () => { removedCount: number; remainingCount: number } | null;
+  syncStatus: SyncStatus;
   clearWriteError: () => void;
   setThemePreference: (pref: ThemePreference) => void;
   setIncidentLightMode: (enabled: boolean) => void;
@@ -580,7 +590,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
       try {
-        return fn(handle);
+        return retryableDbWrite(() => fn(handle));
       } catch (error) {
         setState((prev) => ({
           ...prev,
@@ -644,6 +654,24 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     if (!handle) return null;
     return handle.repository.runIntegrityCheck();
   }, []);
+
+  const runConsistencyAudit = useCallback((): DataConsistencyReport | null => {
+    const handle = dbRef.current;
+    if (!handle) return null;
+    return auditDatabaseConsistency(handle.executor);
+  }, []);
+
+  const repairConsistencyIssues = useCallback((): ConsistencyRepairResult | null => {
+    const res = runDbMutation((h) => repairSafeConsistencyIssues(h.executor));
+    if (res) refreshSnapshot();
+    return res;
+  }, [refreshSnapshot, runDbMutation]);
+
+  const compactSyncOutbox = useCallback(() => {
+    const res = runDbMutation((h) => compactOutboxMutations(h.executor));
+    if (res) refreshSnapshot();
+    return res;
+  }, [refreshSnapshot, runDbMutation]);
 
   const region = useMemo(() => resolveRegionConfig(state.regionCode), [state.regionCode]);
 
@@ -1694,6 +1722,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       retryDatabaseInit: initialize,
       resetCorruptedDatabase,
       runDatabaseIntegrityCheck,
+      runConsistencyAudit,
+      repairConsistencyIssues,
+      compactSyncOutbox,
+      syncStatus: 'offline_only' as SyncStatus,
       clearWriteError: () => setState((p) => ({ ...p, writeError: null })),
       setThemePreference,
       setIncidentLightMode,
@@ -1787,6 +1819,9 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       initialize,
       resetCorruptedDatabase,
       runDatabaseIntegrityCheck,
+      runConsistencyAudit,
+      repairConsistencyIssues,
+      compactSyncOutbox,
       setThemePreference,
       setIncidentLightMode,
       completeOnboarding,

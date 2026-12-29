@@ -26,6 +26,7 @@ import {
 import { useTheme } from '@/theme/ThemeProvider';
 import { MAX_FONT_SCALE, RADIUS, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens';
 import { confirmAndCall } from '@/features/contacts/callHelper';
+import { isSafeExternalHttpsUrl } from '@/security/securityUtils';
 
 type DirectoryTab = 'personal' | 'official';
 
@@ -334,7 +335,11 @@ export default function EmergencyContactsScreen() {
                       variant="outline"
                       size="sm"
                       rightIcon="externalLink"
-                      onPress={() => Linking.openURL(region.sourceUrl!)}
+                      onPress={() => {
+                        if (region.sourceUrl && isSafeExternalHttpsUrl(region.sourceUrl)) {
+                          Linking.openURL(region.sourceUrl).catch(() => undefined);
+                        }
+                      }}
                     />
                   </Card>
                 )}

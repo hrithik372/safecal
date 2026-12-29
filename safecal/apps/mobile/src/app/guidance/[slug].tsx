@@ -7,6 +7,8 @@ import {
   getStarterPlaybookBySlug,
 } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
+import { confirmAndCall } from '@/features/contacts/callHelper';
+import { isSafeExternalHttpsUrl } from '@/security/securityUtils';
 import {
   AppIcon,
   Button,
@@ -175,12 +177,27 @@ export default function GuidanceDetailScreen() {
           title="Follow Official Local Authorities"
           message={`This guide provides general safety information — not location-specific orders. In life-threatening emergencies, call local emergency services (${region.emergencyNumber}) immediately.`}
           action={
-            <Button
-              label={`Call Emergency (${region.emergencyNumber})`}
-              variant="emergency"
-              leftIcon="phone"
-              onPress={() => Linking.openURL(`tel:${region.emergencyNumber}`)}
-            />
+            region.verified ? (
+              <Button
+                label={`Call Emergency (${region.emergencyNumber})`}
+                variant="emergency"
+                leftIcon="phone"
+                onPress={() =>
+                  confirmAndCall(
+                    `${region.label} Emergency Services`,
+                    region.emergencyNumber,
+                    true,
+                  )
+                }
+              />
+            ) : (
+              <Button
+                label="Open Regional Directory"
+                variant="secondary"
+                leftIcon="globe"
+                onPress={() => router.push('/resources')}
+              />
+            )
           }
         />
 
@@ -260,7 +277,11 @@ export default function GuidanceDetailScreen() {
               {guidance.sources.map((src) => (
                 <Pressable
                   key={src.url}
-                  onPress={() => Linking.openURL(src.url)}
+                  onPress={() => {
+                    if (isSafeExternalHttpsUrl(src.url)) {
+                      Linking.openURL(src.url).catch(() => undefined);
+                    }
+                  }}
                   accessibilityRole="link"
                   accessibilityLabel={`${src.organization}: ${src.title}, requires internet`}
                   style={[
@@ -352,7 +373,7 @@ export default function GuidanceDetailScreen() {
                 label={`Call ${c.title} (${c.phone})`}
                 variant="secondary"
                 leftIcon="phone"
-                onPress={() => Linking.openURL(`tel:${c.phone}`)}
+                onPress={() => confirmAndCall(c.title, c.phone!)}
               />
             ))}
           </Card>

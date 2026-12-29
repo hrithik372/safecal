@@ -5,6 +5,7 @@ import { useSafecal, type StoreState } from '@/store/SafecalStore';
 import {
   Button,
   Card,
+  InfoPanel,
   ScreenContainer,
   SuccessMessage,
   ToggleRow,
@@ -14,14 +15,14 @@ import { SPACE, TYPOGRAPHY } from '@/theme/tokens';
 
 export default function OnboardingAlertsScreen() {
   const { palette } = useTheme();
-  const { completeOnboarding } = useSafecal();
+  const { completeOnboarding, sendTestNotification } = useSafecal();
   const params = useLocalSearchParams<{
     household?: string;
     regionCode?: string;
     hazards?: string;
   }>();
   const [enabled, setEnabled] = useState(true);
-  const [tested, setTested] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const finish = () => {
     completeOnboarding({
@@ -31,6 +32,11 @@ export default function OnboardingAlertsScreen() {
       notificationsEnabled: enabled,
     });
     router.replace('/(tabs)');
+  };
+
+  const handleTest = async () => {
+    const res = await sendTestNotification();
+    setTestResult(res);
   };
 
   return (
@@ -56,15 +62,16 @@ export default function OnboardingAlertsScreen() {
             />
           </Card>
 
-          {tested && (
-            <SuccessMessage message="Test alert preview sent." />
+          {testResult?.ok && <SuccessMessage message={testResult.message} />}
+          {testResult && !testResult.ok && (
+            <InfoPanel tone="warning" title="Alert Check" message={testResult.message} />
           )}
 
           <Button
-            label={tested ? 'Send Another Test Alert' : 'Send Test Alert'}
+            label={testResult?.ok ? 'Send Another Test Alert' : 'Send Test Alert'}
             variant="secondary"
             leftIcon="bellRing"
-            onPress={() => setTested(true)}
+            onPress={() => void handleTest()}
           />
         </View>
 

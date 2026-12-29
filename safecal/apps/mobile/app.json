@@ -1,45 +1,66 @@
 {
-  "name": "Safecal",
-  "slug": "safecal",
-  "version": "0.1.0",
-  "orientation": "portrait",
-  "scheme": "safecal",
-  "userInterfaceStyle": "automatic",
-  "newArchEnabled": true,
-  "splash": {
-    "backgroundColor": "#0F766E"
-  },
-  "ios": {
-    "supportsTablet": true,
-    "bundleIdentifier": "app.safecal.mobile",
-    "infoPlist": {
-      "NSFaceIDUsageDescription": "Use Face ID to unlock protected medical and insurance entries in your Safecal Vault."
-    }
-  },
-  "android": {
-    "package": "app.safecal.mobile",
-    "permissions": [
-      "USE_BIOMETRIC",
-      "USE_FINGERPRINT",
-      "POST_NOTIFICATIONS",
-      "SCHEDULE_EXACT_ALARM"
-    ],
-    "adaptiveIcon": {
+  "expo": {
+    "name": "Safecal",
+    "slug": "safecal",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "safecal",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
       "backgroundColor": "#0F766E"
-    }
-  },
-  "plugins": [
-    "expo-router",
-    "expo-localization",
-    "expo-secure-store",
-    [
-      "expo-notifications",
-      {
-        "color": "#0F766E"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.safecal.mobile",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Use Face ID to unlock protected medical and insurance entries in your Safecal Vault."
       }
-    ]
-  ],
-  "experiments": {
-    "typedRoutes": true
+    },
+    "android": {
+      "package": "app.safecal.mobile",
+      "versionCode": 1,
+      "allowBackup": false,
+      "icon": "./assets/icon.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F766E"
+      },
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT",
+        "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ],
+      "blockedPermissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "READ_CONTACTS",
+        "WRITE_CONTACTS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-localization",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#0F766E"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

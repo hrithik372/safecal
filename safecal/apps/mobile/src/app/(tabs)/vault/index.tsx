@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSafecal } from '@/store/SafecalStore';
 import { confirmAndCall } from '@/features/contacts/callHelper';
 import {
@@ -17,8 +17,17 @@ import { MAX_FONT_SCALE, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens'
 
 export default function VaultAndSuppliesScreen() {
   const { palette } = useTheme();
+  const params = useLocalSearchParams<{ segment?: string }>();
   const { vault, contacts, supplies, biometricVaultLock } = useSafecal();
-  const [segment, setSegment] = useState<'vault' | 'supplies'>('vault');
+  const [segment, setSegment] = useState<'vault' | 'supplies'>(
+    params.segment === 'supplies' ? 'supplies' : 'vault',
+  );
+
+  useEffect(() => {
+    if (params.segment === 'supplies' || params.segment === 'vault') {
+      setSegment(params.segment);
+    }
+  }, [params.segment]);
 
   const nonContactVault = vault.filter((v) => v.kind !== 'contact');
 

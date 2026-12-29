@@ -1,13 +1,17 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, Stack } from 'expo-router';
+import { GUIDANCE_CATALOG } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
 import {
   ActionListRow,
   ActiveIncidentIndicator,
+  AppIcon,
+  Button,
   Card,
   EmptyState,
   IconButton,
+  InfoPanel,
   MetricPill,
   OfflinePill,
   ProgressBar,
@@ -16,33 +20,101 @@ import {
 } from '@/components/ui';
 import { EmergencyEventRow } from '@/features/calendar/EventRow';
 import { confirmAndCall } from '@/features/contacts/callHelper';
+import {
+  aggregateDashboardSummary,
+  buildDashboardQuickActions,
+} from '@/features/dashboard/dashboardData';
 import { useTheme } from '@/theme/ThemeProvider';
-import { MAX_FONT_SCALE, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens';
+import {
+  MAX_FONT_SCALE,
+  OPACITY,
+  RADIUS,
+  SPACE,
+  TABULAR_NUMS,
+  TOUCH_TARGET,
+  TYPOGRAPHY,
+} from '@/theme/tokens';
+
+function navigateRoute(route: string): void {
+  if (route === '/(tabs)/vault?segment=supplies') {
+    router.push({ pathname: '/(tabs)/vault', params: { segment: 'supplies' } });
+    return;
+  }
+  router.push(route as Parameters<typeof router.push>[0]);
+}
 
 export default function HomeDashboardScreen() {
-  const { palette } = useTheme();
+  const { palette, shadows } = useTheme();
   const {
     user,
+    region,
     preparednessGoal,
     preferredCategories,
     incidents,
     events,
+    supplies,
     playbooks,
-    readiness,
+    checklists,
+    checklistTasks,
+    scheduledAlarms,
     notifications,
-    toggleEventDone,
-    activeIncident,
-    checklistDashboard,
-    toggleChecklistTask,
+    readiness,
     contacts,
     favoriteContacts,
+    toggleEventDone,
+    toggleChecklistTask,
   } = useSafecal();
 
+  const quickActions = useMemo(() => buildDashboardQuickActions(), []);
+
+  const summary = useMemo(() => {
+    const checklistTitlesById = new Map(checklists.map((c) => [c.id, c.title]));
+    return aggregateDashboardSummary({
+      incidents,
+      events,
+      supplies,
+      checklistTasks,
+      checklistTitlesById,
+      contactsCount: contacts.length,
+      checklistsCount: checklists.length,
+      scheduledAlarms,
+      preferredCategories,
+    });
+  }, [
+    incidents,
+    events,
+    supplies,
+    checklistTasks,
+    checklists,
+    contacts.length,
+    scheduledAlarms,
+    preferredCategories,
+  ]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const visibleEvents = events
-    .filter((e) => e.deletedAtUtc === null)
-    .sort((a, b) => a.startAtUtc - b.startAtUtc)
-    .slice(0, 5);
+  const activeIncident = summary.activeIncidents[0];
+
+  const featuredGuides = useMemo(() => {
+    if (summary.personalizedGuidanceSlugs.length > 0) {
+      const entries = summary.personalizedGuidanceSlugs
+        .map((slug) => GUIDANCE_CATALOG.find((g) => g.slug === slug))
+        .filter((g): g is NonNullable<typeof g> => Boolean(g));
+      if (entries.length > 0) {
+        return entries.slice(0, 3).map((g) => ({
+          slug: g.slug,
+          title: g.title,
+          subtitle: `Matches your focus areas · Offline`,
+        }));
+      }
+    }
+    return playbooks.slice(0, 3).map((pb) => ({
+      slug: pb.slug,
+      title: pb.title,
+      subtitle: `${pb.steps.length} timed steps · Offline`,
+    }));
+  }, [playbooks, summary.personalizedGuidanceSlugs]);
+
+  const { inventory, checklists: clProgress } = summary.preparedness;
 
   return (
     <>
@@ -72,32 +144,121 @@ export default function HomeDashboardScreen() {
       />
 
       <ScreenContainer bottomPadding={156}>
+        {/* Header Metadata & Personalization */}
         <View style={styles.topMeta}>
           <Text
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}
+            numberOfLines={1}
+            style={[TYPOGRAPHY.caption, { color: palette.textMuted, flex: 1 }]}
           >
-            {user.displayName} · {preparednessGoal.toUpperCase()} PLAN
-            {preferredCategories.length > 0 ? ` · ${preferredCategories.length} focus areas` : ''}
+            {user.displayName} · {preparednessGoal.toUpperCase()} · {region.code}
+            {preferredCategories.length > 0
+              ? ` · ${preferredCategories.length} focus`
+              : ''}
           </Text>
           <OfflinePill />
         </View>
 
+        {/* Active Incident Banner */}
         {activeIncident && (
-          <ActiveIncidentIndicator
-            title={activeIncident.title}
-            statusLabel={
-              activeIncident.state === 'paused'
-                ? 'Paused · Tap to Resume'
-                : 'Active Incident · Tap to Resume'
-            }
-            onPress={() => router.push(`/incident/${activeIncident.id}`)}
-          />
+          <View style={styles.list}>
+            <ActiveIncidentIndicator
+              title={activeIncident.title}
+              statusLabel={
+                activeIncident.state === 'paused'
+                  ? 'Paused · Tap to Resume'
+                  : 'Active Incident · Tap to Resume'
+              }
+              onPress={() => router.push(`/incident/${activeIncident.id}`)}
+            />
+            {summary.activeIncidents.length > 1 && (
+              <ActionListRow
+                title={`+${summary.activeIncidents.length - 1} other active/paused incident(s)`}
+                subtitle="Tap to manage all incidents"
+                accentColor={palette.emergency}
+                onPress={() => router.push('/incidents')}
+                showChevron
+              />
+            )}
+          </View>
         )}
 
-        <Card>
+        {/* Quick Actions Bar */}
+        <View style={styles.quickGrid}>
+          {quickActions.map((act) => {
+            const isEmerg = act.tone === 'emergency';
+            const fg = isEmerg ? '#FFFFFF' : palette.primary;
+            const bg = isEmerg ? palette.emergencyCall : palette.card;
+            const border = isEmerg ? palette.emergencyCall : palette.border;
+            return (
+              <Pressable
+                key={act.id}
+                onPress={() => navigateRoute(act.route)}
+                accessibilityRole="button"
+                accessibilityLabel={act.accessibilityLabel}
+                style={({ pressed }) => [
+                  styles.quickTile,
+                  !isEmerg && shadows.card,
+                  {
+                    backgroundColor: bg,
+                    borderColor: border,
+                    opacity: pressed ? OPACITY.pressed : 1,
+                  },
+                ]}
+              >
+                <AppIcon name={act.icon} color={fg} size={20} strokeWidth={2.2} crisis={isEmerg} />
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  numberOfLines={1}
+                  style={[TYPOGRAPHY.caption, { color: fg, fontWeight: '600' }]}
+                >
+                  {act.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Real Alerts (expired supplies, low stock, overdue tasks, reminders) */}
+        {summary.alerts.length > 0 && (
+          <>
+            <SectionHeader
+              title={`Alerts & Attention (${summary.totalAlertsCount})`}
+              actionLabel="Notifications"
+              onAction={() => router.push('/notifications')}
+            />
+            <View style={styles.list}>
+              {summary.alerts.map((alert) => {
+                const accent =
+                  alert.severity === 'critical'
+                    ? palette.emergency
+                    : alert.severity === 'warning'
+                      ? palette.warning
+                      : palette.primary;
+                return (
+                  <ActionListRow
+                    key={alert.id}
+                    title={alert.title}
+                    subtitle={alert.subtitle}
+                    accentColor={accent}
+                    onPress={() => navigateRoute(alert.route)}
+                    showChevron
+                  />
+                );
+              })}
+            </View>
+          </>
+        )}
+
+        {/* Preparedness Summary (actual stored counts — no fabricated scores) */}
+        <SectionHeader
+          title="Preparedness Summary"
+          actionLabel="Binder"
+          onAction={() => router.push('/binder')}
+        />
+        <Card style={{ gap: SPACE[3] }}>
           <View style={styles.readinessHeader}>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}
@@ -108,58 +269,108 @@ export default function HomeDashboardScreen() {
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={[TYPOGRAPHY.display, TABULAR_NUMS, { color: palette.textPrimary }]}
               >
-                {readiness.score}% Ready
+                {readiness.score}%
               </Text>
             </View>
-            <View
-              accessibilityElementsHidden
-              style={[styles.scoreRing, { borderColor: palette.primary }]}
-            >
-              <Text
-                maxFontSizeMultiplier={1.4}
-                style={[
-                  TYPOGRAPHY.caption,
-                  TABULAR_NUMS,
-                  { color: palette.textPrimary, fontWeight: '700' },
-                ]}
-              >
-                {readiness.score}
-              </Text>
+            <View style={styles.statsCol}>
+              <MetricPill
+                label="Inspections"
+                value={`${summary.preparedness.upcomingInspectionsCount}`}
+                color={
+                  summary.preparedness.upcomingInspectionsCount > 0
+                    ? palette.warning
+                    : palette.textMuted
+                }
+              />
+              <MetricPill
+                label="Open Events"
+                value={`${summary.preparedness.incompleteEventsCount}`}
+              />
             </View>
           </View>
+
           <ProgressBar
             value={readiness.score}
-            accessibilityLabel="Household readiness score"
+            accessibilityLabel="Overall household readiness score"
           />
-          <View style={styles.breakdownRow}>
-            <MetricPill label="Checks" value={`${readiness.breakdown.checks}/40`} />
-            <MetricPill label="Supplies" value={`${readiness.breakdown.supplies}/35`} />
-            <MetricPill label="Vault" value={`${readiness.breakdown.vault}/25`} />
+
+          <View style={styles.summaryRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View emergency supplies inventory"
+              onPress={() => navigateRoute('/(tabs)/vault?segment=supplies')}
+              style={[styles.miniStat, { backgroundColor: palette.elevated }]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>Inventory</Text>
+              <Text style={[TYPOGRAPHY.bodyStrong, TABULAR_NUMS, { color: palette.textPrimary }]}>
+                {inventory.healthyPercentage === null
+                  ? '0 tracked'
+                  : `${inventory.nonExpired}/${inventory.total} OK`}
+              </Text>
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: inventory.expired > 0 ? palette.emergency : palette.textMuted },
+                ]}
+              >
+                {inventory.expired > 0
+                  ? `${inventory.expired} expired`
+                  : inventory.lowStock > 0
+                    ? `${inventory.lowStock} low stock`
+                    : 'No expirations'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View emergency action checklists"
+              onPress={() => router.push('/checklists')}
+              style={[styles.miniStat, { backgroundColor: palette.elevated }]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>Checklists</Text>
+              <Text style={[TYPOGRAPHY.bodyStrong, TABULAR_NUMS, { color: palette.textPrimary }]}>
+                {clProgress.total === 0
+                  ? '0 tasks'
+                  : `${clProgress.completed}/${clProgress.total} (${clProgress.percentage}%)`}
+              </Text>
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: clProgress.overdueCount > 0 ? palette.emergency : palette.textMuted },
+                ]}
+              >
+                {clProgress.overdueCount > 0
+                  ? `${clProgress.overdueCount} overdue`
+                  : `${clProgress.pending} pending`}
+              </Text>
+            </Pressable>
           </View>
+
           <Text
             maxFontSizeMultiplier={MAX_FONT_SCALE}
             style={[TYPOGRAPHY.caption, { color: palette.primary }]}
           >
-            Next tip: {readiness.nextHighestImpactTip}
+            Next step: {readiness.nextHighestImpactTip}
           </Text>
         </Card>
 
+        {/* Upcoming Emergency Calendar Events */}
         <SectionHeader
-          title="Upcoming Actions"
-          actionLabel="See calendar"
+          title="Upcoming Events"
+          actionLabel="Calendar"
           onAction={() => router.push('/(tabs)/calendar')}
         />
-
-        {visibleEvents.length === 0 ? (
+        {summary.upcomingEvents.length === 0 ? (
           <EmptyState
-            title="All clear this week"
-            message="Schedule your next safety check or explore starter playbooks."
+            icon="calendar"
+            title={summary.emptyFlags.noEvents ? 'No safety events scheduled' : 'All scheduled events complete'}
+            message="Schedule recurring smoke-alarm tests, supply checks, or seasonal drills."
             actionLabel="Add Safety Event"
             onAction={() => router.push('/modals/event-editor')}
           />
         ) : (
           <View style={styles.list}>
-            {visibleEvents.map((evt) => (
+            {summary.upcomingEvents.map((evt) => (
               <EmergencyEventRow
                 key={evt.id}
                 event={evt}
@@ -171,47 +382,23 @@ export default function HomeDashboardScreen() {
           </View>
         )}
 
+        {/* Pending Checklist Tasks */}
         <SectionHeader
-          title="Emergency Checklists"
-          actionLabel="View all"
+          title="Pending Checklist Tasks"
+          actionLabel="All checklists"
           onAction={() => router.push('/checklists')}
         />
-
-        <Card style={{ gap: SPACE[2] }}>
-          <View style={styles.readinessHeader}>
-            <View>
-              <Text
-                maxFontSizeMultiplier={MAX_FONT_SCALE}
-                style={[TYPOGRAPHY.caption, { color: palette.textSecondary }]}
-              >
-                Action Checklists Progress
-              </Text>
-              <Text
-                maxFontSizeMultiplier={MAX_FONT_SCALE}
-                style={[TYPOGRAPHY.sectionTitle, TABULAR_NUMS, { color: palette.textPrimary }]}
-              >
-                {checklistDashboard.overallProgress.percentage}% ({checklistDashboard.overallProgress.completed}/{checklistDashboard.overallProgress.total} tasks)
-              </Text>
-            </View>
-            <MetricPill
-              label="Urgent"
-              value={`${checklistDashboard.overallProgress.highPriorityPending}`}
-              color={
-                checklistDashboard.overallProgress.highPriorityPending > 0
-                  ? palette.warning
-                  : palette.success
-              }
-            />
-          </View>
-          <ProgressBar
-            value={checklistDashboard.overallProgress.percentage}
-            accessibilityLabel="Overall emergency checklist progress"
+        {summary.pendingTasks.length === 0 ? (
+          <EmptyState
+            icon="checkCircle"
+            title={summary.emptyFlags.noChecklists ? 'No checklists added yet' : 'No pending tasks'}
+            message="Track preparation, response, and recovery checklists offline."
+            actionLabel="Open Checklists"
+            onAction={() => router.push('/checklists')}
           />
-        </Card>
-
-        {checklistDashboard.highPriorityPending.length > 0 && (
+        ) : (
           <View style={styles.list}>
-            {checklistDashboard.highPriorityPending.slice(0, 3).map((task) => (
+            {summary.pendingTasks.map((task) => (
               <ActionListRow
                 key={task.id}
                 title={task.title}
@@ -225,26 +412,12 @@ export default function HomeDashboardScreen() {
           </View>
         )}
 
-        {checklistDashboard.recentlyUpdated.length > 0 && (
-          <View style={styles.list}>
-            {checklistDashboard.recentlyUpdated.slice(0, 2).map(({ checklist, progress }) => (
-              <ActionListRow
-                key={`recent-cl-${checklist.id}`}
-                title={checklist.title}
-                subtitle={`Updated recently · ${progress.completed}/${progress.total} done (${progress.percentage}%)`}
-                onPress={() => router.push(`/checklist/${checklist.id}`)}
-                showChevron
-              />
-            ))}
-          </View>
-        )}
-
+        {/* Emergency Contacts */}
         <SectionHeader
           title="Emergency Contacts"
           actionLabel="Manage"
           onAction={() => router.push('/contacts')}
         />
-
         {favoriteContacts.length > 0 ? (
           <View style={styles.list}>
             {favoriteContacts.slice(0, 2).map((c) => (
@@ -265,52 +438,78 @@ export default function HomeDashboardScreen() {
               />
             ))}
           </View>
+        ) : summary.emptyFlags.noContacts ? (
+          <InfoPanel
+            tone="info"
+            title="No personal contacts saved"
+            message="Add trusted family or medical contacts so they stay ready offline alongside verified regional emergency numbers."
+            action={
+              <Button
+                label="Add Contact"
+                size="sm"
+                onPress={() => router.push('/modals/contact-editor')}
+              />
+            }
+          />
         ) : (
           <ActionListRow
-            title={contacts.length > 0 ? `${contacts.length} emergency contact(s)` : 'Add emergency contacts'}
-            subtitle="Access personal contacts & verified regional emergency directory offline."
+            title={`${contacts.length} emergency contact(s)`}
+            subtitle="Tap to view contacts or mark favourites for quick calling."
             onPress={() => router.push('/contacts')}
             showChevron
           />
         )}
 
+        {/* Personalized Guidance */}
         <SectionHeader
-          title="Quick Guidance"
+          title={
+            summary.personalizedGuidanceSlugs.length > 0
+              ? 'Guidance for Your Focus Areas'
+              : 'Quick Guidance'
+          }
           actionLabel="All 10 guides"
           onAction={() => router.push('/(tabs)/guidance')}
         />
-
         <View style={styles.list}>
-          {playbooks.slice(0, 3).map((pb) => (
+          {featuredGuides.map((guide) => (
             <ActionListRow
-              key={pb.slug}
-              title={pb.title}
-              subtitle={`${pb.steps.length} timed steps · Available offline`}
-              onPress={() => router.push(`/guidance/${pb.slug}`)}
+              key={guide.slug}
+              title={guide.title}
+              subtitle={guide.subtitle}
+              onPress={() => router.push(`/guidance/${guide.slug}`)}
               showChevron
             />
           ))}
         </View>
 
-        <SectionHeader
-          title="Incidents & History"
-          actionLabel="View all"
-          onAction={() => router.push('/incidents')}
-        />
-        <ActionListRow
-          title={activeIncident ? `Active: ${activeIncident.title}` : `${incidents.length} recorded incident(s)`}
-          subtitle="Start a scenario, record safety notes, or review past recovery logs."
-          accentColor={activeIncident ? palette.emergency : palette.primary}
-          onPress={() => router.push('/incidents')}
-          showChevron
-        />
-        <ActionListRow
-          title="Regional Emergency Resources"
-          subtitle="Verified agencies, police, fire, EMS, weather & disaster links cached offline."
-          accentColor={palette.primary}
-          onPress={() => router.push('/resources')}
-          showChevron
-        />
+        {/* Connected Modules */}
+        <SectionHeader title="Tools & Records" />
+        <View style={styles.list}>
+          <ActionListRow
+            title="Incidents & History"
+            subtitle={`${incidents.length} recorded incident(s) · Recovery logs`}
+            accentColor={activeIncident ? palette.emergency : palette.primary}
+            onPress={() => router.push('/incidents')}
+            showChevron
+          />
+          <ActionListRow
+            title={`Regional Emergency Resources (${region.code})`}
+            subtitle={
+              region.verified
+                ? 'Verified agency directory & official links cached offline'
+                : 'Region not verified yet — confirm local numbers'
+            }
+            accentColor={region.verified ? palette.primary : palette.warning}
+            onPress={() => router.push('/resources')}
+            showChevron
+          />
+          <ActionListRow
+            title="Emergency Binder & Export"
+            subtitle="Offline PDF binder, .ics calendar & local backup"
+            onPress={() => router.push('/binder')}
+            showChevron
+          />
+        </View>
       </ScreenContainer>
     </>
   );
@@ -318,16 +517,46 @@ export default function HomeDashboardScreen() {
 
 const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  topMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  readinessHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  scoreRing: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 4,
+  topMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACE[2],
+  },
+  quickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACE[2],
+  },
+  quickTile: {
+    flexGrow: 1,
+    flexBasis: '18%',
+    minWidth: 62,
+    minHeight: TOUCH_TARGET.min + 10,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 4,
+    paddingVertical: SPACE[2],
   },
-  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE[2] },
+  readinessHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACE[2],
+  },
+  statsCol: { alignItems: 'flex-end', gap: 4 },
+  summaryRow: {
+    flexDirection: 'row',
+    gap: SPACE[2],
+  },
+  miniStat: {
+    flex: 1,
+    borderRadius: RADIUS.md,
+    padding: SPACE[3],
+    gap: 2,
+  },
   list: { gap: SPACE[2] },
 });

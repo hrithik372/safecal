@@ -11,6 +11,7 @@ import {
 } from '@safecal/core';
 import { useSafecal } from '@/store/SafecalStore';
 import { confirmAndCall } from '@/features/contacts/callHelper';
+import { isSafeExternalHttpsUrl } from '@/security/securityUtils';
 import {
   AppIcon,
   Button,
@@ -70,6 +71,7 @@ export default function RegionalResourcesScreen() {
       : regions.find((r) => r.code === selectedRegion) ?? region;
 
   const openOfficialUrl = (url: string) => {
+    if (!isSafeExternalHttpsUrl(url)) return;
     Linking.openURL(url).catch(() => {
       // ignore if browser cannot open link while offline
     });

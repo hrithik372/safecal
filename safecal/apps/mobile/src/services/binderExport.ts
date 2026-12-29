@@ -2,6 +2,10 @@ import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system';
+import {
+  EXPORT_FILE_PREFIX,
+  sanitizeExportFileName,
+} from '@/security/securityUtils';
 
 export interface ExportFileResult {
   ok: boolean;
@@ -50,8 +54,12 @@ export async function generateAndShareBinderPdf(params: {
     }
 
     let finalUri = uri;
-    if (params.fileName && FileSystem.cacheDirectory) {
-      const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (FileSystem.cacheDirectory) {
+      const safeName = sanitizeExportFileName(
+        params.fileName,
+        'emergency-binder',
+        '.pdf',
+      );
       const target = `${FileSystem.cacheDirectory}${safeName}`;
       try {
         await FileSystem.copyAsync({ from: uri, to: target });
@@ -127,9 +135,10 @@ export async function exportAndShareJsonFile(params: {
     if (!dir) {
       return { ok: false, message: 'Local temporary directory is unavailable.' };
     }
-    const safeName = (params.fileName ?? 'safecal-local-backup.json').replace(
-      /[^a-zA-Z0-9._-]/g,
-      '_',
+    const safeName = sanitizeExportFileName(
+      params.fileName,
+      'local-backup',
+      '.json',
     );
     const fileUri = `${dir}${safeName}`;
     await FileSystem.writeAsStringAsync(fileUri, params.jsonContent, {
@@ -202,9 +211,10 @@ export async function exportAndShareIcsFile(params: {
     if (!dir) {
       return { ok: false, message: 'Local temporary directory is unavailable.' };
     }
-    const safeName = (params.fileName ?? 'safecal-emergency-calendar.ics').replace(
-      /[^a-zA-Z0-9._-]/g,
-      '_',
+    const safeName = sanitizeExportFileName(
+      params.fileName,
+      'emergency-calendar',
+      '.ics',
     );
     const fileUri = `${dir}${safeName}`;
     await FileSystem.writeAsStringAsync(fileUri, params.icsContent, {
@@ -249,4 +259,34 @@ export async function exportAndShareIcsFile(params: {
           : 'Unable to export .ics calendar file.',
     };
   }
+}
+
+/**
+ * Deletes cached Safecal export files (PDF, ICS, JSON) created during sharing
+ * so sensitive temporary copies do not linger after a user data wipe.
+ */
+export async function purgeSafecalExportCache(): Promise<number> {
+  if (Platform.OS === 'web') return 0;
+  let removed = 0;
+  const dirs = [FileSystem.cacheDirectory, FileSystem.documentDirectory].filter(
+    (d): d is string => Boolean(d),
+  );
+  for (const dir of dirs) {
+    try {
+      const entries = await FileSystem.readDirectoryAsync(dir);
+      for (const name of entries) {
+        const lower = name.toLowerCase();
+        if (
+          lower.startsWith(EXPORT_FILE_PREFIX) &&
+          (lower.endsWith('.pdf') || lower.endsWith('.ics') || lower.endsWith('.json'))
+        ) {
+          await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true });
+          removed += 1;
+        }
+      }
+    } catch {
+      // Ignore inaccessible directories on restricted runtimes
+    }
+  }
+  return removed;
 }

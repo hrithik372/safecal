@@ -76,12 +76,14 @@ export async function configureAndroidNotificationChannels(
       importance: Notifications.AndroidImportance.DEFAULT,
       enableVibrate: prefs.vibrationEnabled,
       sound: prefs.soundEnabled ? 'default' : null,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     });
     await Notifications.setNotificationChannelAsync(NOTIFICATION_CHANNELS.expiration, {
       name: 'Supply Expirations',
       importance: Notifications.AndroidImportance.HIGH,
       enableVibrate: prefs.vibrationEnabled,
       sound: prefs.soundEnabled ? 'default' : null,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     });
     await Notifications.setNotificationChannelAsync(NOTIFICATION_CHANNELS.critical, {
       name: 'Critical Emergency Reminders',

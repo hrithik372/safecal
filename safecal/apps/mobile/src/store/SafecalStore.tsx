@@ -44,6 +44,7 @@ import {
   type NotificationPermissionState,
 } from '@/services/nativeNotifications';
 import { compactOutboxMutations, type SyncStatus } from '@/services/syncEngine';
+import { purgeSafecalExportCache } from '@/services/binderExport';
 import {
   DatabaseError,
   auditDatabaseConsistency,
@@ -631,6 +632,8 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
   const resetCorruptedDatabase = useCallback(async () => {
     setState((prev) => ({ ...prev, dbStatus: 'initializing', dbError: null }));
     try {
+      await purgeSafecalExportCache();
+      await cancelAllSafecalNotifications();
       const handle = await resetCorruptedLocalDatabase();
       hydrateFromHandle(handle);
     } catch (error) {

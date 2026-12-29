@@ -20,6 +20,10 @@ import {
 } from './validation';
 import type { SafecalRepository } from './repository';
 import { DEFAULT_CIRCLE_ID, seedDatabaseIfNeeded } from './seed';
+import {
+  MAX_BACKUP_BYTES,
+  containsDangerousJsonKeys,
+} from '@/security/securityUtils';
 
 export const BACKUP_FORMAT_ID = 'safecal-local-backup' as const;
 export const BACKUP_FORMAT_VERSION = 1 as const;
@@ -204,6 +208,13 @@ export function validateSafecalBackup(rawJson: string):
     return { ok: false, error: 'Backup content is empty.' };
   }
 
+  if (trimmed.length > MAX_BACKUP_BYTES) {
+    return {
+      ok: false,
+      error: `Backup file exceeds the ${Math.round(MAX_BACKUP_BYTES / (1024 * 1024))} MB safety limit.`,
+    };
+  }
+
   let parsedRaw: unknown;
   try {
     parsedRaw = JSON.parse(trimmed);
@@ -213,6 +224,13 @@ export function validateSafecalBackup(rawJson: string):
 
   if (typeof parsedRaw !== 'object' || parsedRaw === null) {
     return { ok: false, error: 'Backup root must be a JSON object.' };
+  }
+
+  if (containsDangerousJsonKeys(parsedRaw)) {
+    return {
+      ok: false,
+      error: 'Backup rejected: contains disallowed object prototype keys.',
+    };
   }
 
   const formatField = (parsedRaw as Record<string, unknown>)['format'];

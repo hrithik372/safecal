@@ -51,6 +51,7 @@ export default function IncidentRecoveryScreen() {
   const {
     incidents,
     incidentActions,
+    events,
     writeError,
     clearWriteError,
     addEvent,
@@ -92,6 +93,9 @@ export default function IncidentRecoveryScreen() {
   const guidance =
     (incident.playbookSlug ? getGuidanceByPlaybookSlug(incident.playbookSlug) : undefined) ??
     getGuidanceBySlug(getGuidanceSlugForEventCategory(incident.category ?? 'general'));
+  const linkedEvent = incident.sourceCalendarEventId
+    ? events.find((e) => e.id === incident.sourceCalendarEventId && e.deletedAtUtc === null)
+    : undefined;
 
   const saveRecoveryNotes = () => {
     const res = updateIncidentDetails(incident.id, {
@@ -183,6 +187,15 @@ export default function IncidentRecoveryScreen() {
             <Text style={[TYPOGRAPHY.body, { color: palette.textPrimary, marginTop: SPACE[1] }]}>
               {incident.description}
             </Text>
+          ) : null}
+          {linkedEvent ? (
+            <Button
+              label={`Linked Event: ${linkedEvent.title}`}
+              variant="ghost"
+              size="sm"
+              leftIcon="calendar"
+              onPress={() => router.push(`/event/${linkedEvent.id}`)}
+            />
           ) : null}
         </Card>
 

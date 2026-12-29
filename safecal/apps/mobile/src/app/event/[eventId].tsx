@@ -34,6 +34,7 @@ export default function EventDetailsScreen() {
   const {
     events,
     checklists,
+    incidents,
     notificationsEnabled,
     reminderPlan,
     toggleEventDone,
@@ -59,6 +60,9 @@ export default function EventDetailsScreen() {
   const cat = getCategoryMeta(event.category);
   const catAccent = cat.getAccent(palette);
   const checklistDone = event.checklist.filter((c) => c.done).length;
+  const linkedIncidents = incidents.filter(
+    (inc) => inc.deletedAtUtc === null && inc.sourceCalendarEventId === event.id,
+  );
 
   const confirmDelete = () => {
     Alert.alert(
@@ -220,6 +224,30 @@ export default function EventDetailsScreen() {
             router.push(match ? `/checklist/${match.id}` : '/checklists');
           }}
         />
+        {linkedIncidents.length > 0 && (
+          <Card style={{ gap: SPACE[2] }}>
+            <Text style={[TYPOGRAPHY.bodyStrong, { color: palette.textPrimary }]}>
+              Linked Incidents ({linkedIncidents.length})
+            </Text>
+            {linkedIncidents.map((inc) => (
+              <ActionListRow
+                key={inc.id}
+                title={inc.title}
+                subtitle={`Status: ${inc.state.toUpperCase()}`}
+                accentColor={inc.state === 'active' ? palette.emergency : palette.primary}
+                onPress={() =>
+                  router.push(
+                    inc.state === 'resolved' || inc.state === 'archived'
+                      ? `/incident/${inc.id}/recovery`
+                      : `/incident/${inc.id}`,
+                  )
+                }
+                showChevron
+              />
+            ))}
+          </Card>
+        )}
+
         <Button
           label="Start Incident for This Event"
           variant="outline"

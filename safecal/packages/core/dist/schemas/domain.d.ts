@@ -231,6 +231,37 @@ export declare const CalendarEventSchema: z.ZodObject<{
     deletedAtUtc?: number | null | undefined;
 }>;
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
+export declare const PreparednessGoalSchema: z.ZodEnum<["essential", "balanced", "comprehensive"]>;
+export type PreparednessGoal = z.infer<typeof PreparednessGoalSchema>;
+export declare const HouseholdMemberSchema: z.ZodObject<{
+    id: z.ZodString;
+    fullName: z.ZodString;
+    relationship: z.ZodString;
+    phone: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    email: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    notes: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    isDependent: z.ZodDefault<z.ZodBoolean>;
+    sortOrder: z.ZodDefault<z.ZodNumber>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    notes: string | null;
+    fullName: string;
+    relationship: string;
+    phone: string | null;
+    email: string | null;
+    isDependent: boolean;
+    sortOrder: number;
+}, {
+    id: string;
+    fullName: string;
+    relationship: string;
+    notes?: string | null | undefined;
+    phone?: string | null | undefined;
+    email?: string | null | undefined;
+    isDependent?: boolean | undefined;
+    sortOrder?: number | undefined;
+}>;
+export type HouseholdMember = z.infer<typeof HouseholdMemberSchema>;
 export interface Incident {
     id: string;
     circleId: string;
@@ -238,6 +269,11 @@ export interface Incident {
     playbookSlug: string | null;
     playbookVersion: number | null;
     title: string;
+    category?: EventCategory;
+    severity?: Priority;
+    description?: string | null;
+    notes?: string | null;
+    sourceCalendarEventId?: string | null;
     state: IncidentState;
     anchorTimeUtc: number;
     timezoneIana: string;

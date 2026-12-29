@@ -1,4 +1,5 @@
-import { type ActionEventLog, type Incident, type IncidentAction, type IncidentState, type PlaybookTemplate } from '../schemas/domain.js';
+import { type ActionEventLog, type EventCategory, type Incident, type IncidentAction, type IncidentState, type PlaybookCategory, type PlaybookTemplate, type Priority } from '../schemas/domain.js';
+export declare function mapPlaybookCategoryToEventCategory(category: PlaybookCategory): EventCategory;
 export interface InstantiatePlaybookParams {
     playbook: PlaybookTemplate;
     circleId: string;
@@ -8,6 +9,11 @@ export interface InstantiatePlaybookParams {
     nowUtc?: number;
     sourcePlaybookId?: string | null;
     actorId?: string | null;
+    category?: EventCategory;
+    severity?: Priority;
+    description?: string | null;
+    notes?: string | null;
+    sourceCalendarEventId?: string | null;
     idFactory: () => string;
 }
 export declare function instantiatePlaybook(params: InstantiatePlaybookParams): {

@@ -104,7 +104,7 @@ describe('SQLite migration v4: offline guidance bookmarks & recent views', () =>
     const db = createMemoryExecutor();
     try {
       const mig = runMigrations(db, SAFECAL_MIGRATIONS, 1000);
-      expect(mig.appliedVersions).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(mig.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       expect(getCurrentSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
 
       seedDatabaseIfNeeded(db, { nowUtc: 1000, timezoneIana: 'UTC' });

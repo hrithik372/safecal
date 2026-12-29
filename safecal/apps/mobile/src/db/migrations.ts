@@ -130,6 +130,39 @@ ALTER TABLE notifications ADD COLUMN is_official INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE notifications ADD COLUMN source_name TEXT;
 `;
 
+const MIGRATION_V7_SQL = `
+ALTER TABLE incidents ADD COLUMN category TEXT NOT NULL DEFAULT 'general';
+ALTER TABLE incidents ADD COLUMN severity TEXT NOT NULL DEFAULT 'high';
+ALTER TABLE incidents ADD COLUMN description TEXT;
+ALTER TABLE incidents ADD COLUMN notes TEXT;
+ALTER TABLE incidents ADD COLUMN source_calendar_event_id TEXT;
+`;
+
+const MIGRATION_V8_SQL = `
+ALTER TABLE local_settings ADD COLUMN avatar_preset TEXT NOT NULL DEFAULT 'shield';
+ALTER TABLE local_settings ADD COLUMN phone TEXT;
+ALTER TABLE local_settings ADD COLUMN country_code TEXT NOT NULL DEFAULT 'US';
+ALTER TABLE local_settings ADD COLUMN preferred_language TEXT NOT NULL DEFAULT 'en';
+ALTER TABLE local_settings ADD COLUMN preferred_categories_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE local_settings ADD COLUMN preparedness_goal TEXT NOT NULL DEFAULT 'balanced';
+
+CREATE TABLE IF NOT EXISTS household_members (
+  id TEXT PRIMARY KEY,
+  circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  full_name TEXT NOT NULL,
+  relationship TEXT NOT NULL,
+  phone TEXT,
+  email TEXT,
+  notes TEXT,
+  is_dependent INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at_utc INTEGER NOT NULL,
+  deleted_at_utc INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_household_members_order
+  ON household_members(circle_id, deleted_at_utc, sort_order);
+`;
+
 export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
   {
     version: 1,
@@ -166,6 +199,18 @@ export const SAFECAL_MIGRATIONS: readonly DbMigration[] = [
     name: '006_notification_prefs_and_official_source',
     sql: MIGRATION_V6_SQL,
     checksum: computeSqlChecksum(MIGRATION_V6_SQL),
+  },
+  {
+    version: 7,
+    name: '007_incident_details_and_notes',
+    sql: MIGRATION_V7_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V7_SQL),
+  },
+  {
+    version: 8,
+    name: '008_profile_personalization_and_household',
+    sql: MIGRATION_V8_SQL,
+    checksum: computeSqlChecksum(MIGRATION_V8_SQL),
   },
 ];
 

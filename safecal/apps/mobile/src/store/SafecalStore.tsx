@@ -8,6 +8,7 @@ import {
   getUnconnectedAlertFeedSnapshot,
   recommendChecklistCategoriesFromEvents,
   resolveRegionConfig,
+  type ActionEventLog,
   type ActionState,
   type CalendarEvent,
   type ChecklistCategoryId,
@@ -17,11 +18,13 @@ import {
   type EmergencyContact,
   type EventCategory,
   type EventChecklistItem,
+  type HouseholdMember,
   type Incident,
   type IncidentAction,
   type OfficialAlertFeedSnapshot,
   type Phase,
   type PlaybookTemplate,
+  type PreparednessGoal,
   type Priority,
   type RankedAlarm,
   type ReadinessResult,
@@ -64,6 +67,8 @@ export type NotificationItem = PersistedNotification;
 export interface SafecalUser {
   displayName: string;
   email: string | null;
+  phone: string | null;
+  avatarPreset: string;
   isGuest: boolean;
 }
 
@@ -78,6 +83,10 @@ export interface StoreState {
   onboardingDone: boolean;
   householdType: 'family' | 'caregiver' | 'renter' | 'solo';
   regionCode: string;
+  countryCode: string;
+  preferredLanguage: string;
+  preferredCategories: EventCategory[];
+  preparednessGoal: PreparednessGoal;
   selectedHazards: string[];
   notificationsEnabled: boolean;
   notifCalendarEnabled: boolean;
@@ -104,6 +113,7 @@ export interface StoreState {
   guidanceStates: PersistedGuidanceState[];
   checklists: PersistedChecklist[];
   checklistTasks: PersistedChecklistTask[];
+  householdMembers: HouseholdMember[];
   lastExportPreview: string | null;
   undoBanner: { message: string; undo: () => void } | null;
 }
@@ -121,6 +131,10 @@ function settingsToStatePatch(settings: PersistedSettings): Partial<StoreState> 
     onboardingDone: settings.onboardingDone,
     householdType: settings.householdType,
     regionCode: settings.regionCode,
+    countryCode: settings.countryCode,
+    preferredLanguage: settings.preferredLanguage,
+    preferredCategories: settings.preferredCategories,
+    preparednessGoal: settings.preparednessGoal,
     selectedHazards: settings.selectedHazards,
     notificationsEnabled: settings.notificationsEnabled,
     notifCalendarEnabled: settings.notifCalendarEnabled,
@@ -140,6 +154,8 @@ function settingsToStatePatch(settings: PersistedSettings): Partial<StoreState> 
     user: {
       displayName: settings.displayName,
       email: settings.email,
+      phone: settings.phone,
+      avatarPreset: settings.avatarPreset,
       isGuest: settings.isGuest,
     },
   };
@@ -169,7 +185,40 @@ interface SafecalContextValue extends StoreState {
     selectedHazards: string[];
     notificationsEnabled: boolean;
   }) => void;
-  updateUserProfile: (patch: { displayName?: string; email?: string | null }) => void;
+  updateUserProfile: (patch: {
+    displayName?: string;
+    email?: string | null;
+    phone?: string | null;
+    avatarPreset?: string;
+    countryCode?: string;
+    regionCode?: string;
+    preferredLanguage?: string;
+    householdType?: StoreState['householdType'];
+    selectedHazards?: string[];
+    preferredCategories?: EventCategory[];
+    preparednessGoal?: PreparednessGoal;
+  }) => { ok: true } | { ok: false; error: string };
+  addHouseholdMember: (input: {
+    fullName: string;
+    relationship: string;
+    phone?: string | null;
+    email?: string | null;
+    notes?: string | null;
+    isDependent?: boolean;
+  }) => { ok: true; member: HouseholdMember } | { ok: false; error: string };
+  updateHouseholdMember: (
+    id: string,
+    input: {
+      fullName: string;
+      relationship: string;
+      phone?: string | null;
+      email?: string | null;
+      notes?: string | null;
+      isDependent?: boolean;
+      sortOrder?: number;
+    },
+  ) => { ok: true; member: HouseholdMember } | { ok: false; error: string };
+  deleteHouseholdMember: (id: string) => void;
   updateNotificationPreferences: (patch: {
     notificationsEnabled?: boolean;
     notifCalendarEnabled?: boolean;
@@ -212,7 +261,48 @@ interface SafecalContextValue extends StoreState {
     slug: string,
     mode?: 'immediate' | 'scheduled',
     anchorUtc?: number,
+    details?: {
+      category?: EventCategory;
+      severity?: Priority;
+      description?: string | null;
+      notes?: string | null;
+      sourceCalendarEventId?: string | null;
+    },
   ) => Incident | null;
+  startCustomIncident: (input: {
+    title: string;
+    category: EventCategory;
+    severity: Priority;
+    description?: string | null;
+    notes?: string | null;
+    startedAtUtc?: number;
+    sourceCalendarEventId?: string | null;
+  }) => { ok: true; incident: Incident } | { ok: false; error: string };
+  updateIncidentDetails: (
+    incidentId: string,
+    patch: {
+      title?: string;
+      category?: EventCategory;
+      severity?: Priority;
+      description?: string | null;
+      notes?: string | null;
+      startedAtUtc?: number;
+    },
+  ) => { ok: true; incident: Incident } | { ok: false; error: string };
+  addIncidentAction: (
+    incidentId: string,
+    input: {
+      title: string;
+      bullets?: string[];
+      phase?: Phase;
+      priority?: Priority;
+      isCritical?: boolean;
+    },
+  ) => { ok: true; action: IncidentAction } | { ok: false; error: string };
+  getIncidentActionLogs: (
+    incidentId: string,
+  ) => Array<ActionEventLog & { actionTitle: string }>;
+  reopenIncident: (incidentId: string) => void;
   updateActionState: (actionId: string, state: ActionState, note?: string) => void;
   resolveIncident: (incidentId: string) => void;
   pauseIncident: (incidentId: string) => void;
@@ -317,6 +407,10 @@ const INITIAL_EMPTY_STATE: StoreState = {
   onboardingDone: false,
   householdType: 'family',
   regionCode: 'US',
+  countryCode: 'US',
+  preferredLanguage: 'en',
+  preferredCategories: [],
+  preparednessGoal: 'balanced',
   selectedHazards: [],
   notificationsEnabled: true,
   notifCalendarEnabled: true,
@@ -332,7 +426,13 @@ const INITIAL_EMPTY_STATE: StoreState = {
   quietHoursEnd: null,
   biometricVaultLock: false,
   wakeLockEnabled: true,
-  user: { displayName: 'Household Guest', email: null, isGuest: true },
+  user: {
+    displayName: 'Household Guest',
+    email: null,
+    phone: null,
+    avatarPreset: 'shield',
+    isGuest: true,
+  },
   events: [],
   playbooks: STARTER_PLAYBOOKS,
   incidents: [],
@@ -343,6 +443,7 @@ const INITIAL_EMPTY_STATE: StoreState = {
   guidanceStates: [],
   checklists: [],
   checklistTasks: [],
+  householdMembers: [],
   lastExportPreview: null,
   undoBanner: null,
 };
@@ -404,6 +505,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         guidanceStates: snap.guidanceStates,
         checklists: snap.checklists,
         checklistTasks: snap.checklistTasks,
+        householdMembers: snap.householdMembers,
       }));
     },
     [setIncidentOverrideContext, setThemePrefContext],
@@ -429,6 +531,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         guidanceStates: snap.guidanceStates,
         checklists: snap.checklists,
         checklistTasks: snap.checklistTasks,
+        householdMembers: snap.householdMembers,
         ...extra,
       }));
     },
@@ -816,7 +919,7 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const startPlaybookIncident = useCallback<SafecalContextValue['startPlaybookIncident']>(
-    (slug, mode = 'immediate', anchorUtc) => {
+    (slug, mode = 'immediate', anchorUtc, details) => {
       const created = runDbMutation((h) => {
         const pb = h.repository.getPlaybookBySlug(slug);
         if (!pb) return null;
@@ -825,20 +928,130 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
           mode,
           anchorTimeUtc: anchorUtc ?? Date.now(),
           timezoneIana: getDeviceTz(),
+          category: details?.category,
+          severity: details?.severity,
+          description: details?.description ?? null,
+          notes: details?.notes ?? null,
+          sourceCalendarEventId: details?.sourceCalendarEventId ?? null,
         });
         h.repository.addNotification({
           title:
             mode === 'immediate'
               ? `Active: ${result.incident.title}`
               : `Scheduled: ${result.incident.title}`,
-          body: `${result.actions.length} timed action steps saved offline.`,
+          body: `${result.actions.length} action steps saved offline.`,
           category: mode === 'immediate' ? 'critical' : 'digest',
           deepLinkUri: `safecal://incident/${result.incident.id}`,
+          isOfficial: false,
+          sourceName: null,
         });
         return result.incident;
       });
       if (created) refreshSnapshot();
       return created;
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
+  const startCustomIncident = useCallback<SafecalContextValue['startCustomIncident']>(
+    (input) => {
+      const handle = dbRef.current;
+      if (!handle) {
+        return { ok: false, error: 'Local storage is not ready yet.' };
+      }
+      try {
+        const result = handle.repository.createCustomIncident({
+          ...input,
+          timezoneIana: getDeviceTz(),
+        });
+        handle.repository.addNotification({
+          title: `Active: ${result.incident.title}`,
+          body: `Custom incident started offline (${result.actions.length} steps).`,
+          category: input.severity === 'critical' ? 'critical' : 'digest',
+          deepLinkUri: `safecal://incident/${result.incident.id}`,
+          isOfficial: false,
+          sourceName: null,
+        });
+        refreshSnapshot();
+        return { ok: true, incident: result.incident };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const updateIncidentDetails = useCallback<SafecalContextValue['updateIncidentDetails']>(
+    (incidentId, patch) => {
+      const handle = dbRef.current;
+      if (!handle) {
+        return { ok: false, error: 'Local storage is not ready yet.' };
+      }
+      try {
+        const incident = handle.repository.updateIncidentDetails(incidentId, patch);
+        refreshSnapshot();
+        return { ok: true, incident };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const addIncidentAction = useCallback<SafecalContextValue['addIncidentAction']>(
+    (incidentId, input) => {
+      const handle = dbRef.current;
+      if (!handle) {
+        return { ok: false, error: 'Local storage is not ready yet.' };
+      }
+      try {
+        const action = handle.repository.addIncidentAction(incidentId, input);
+        refreshSnapshot();
+        return { ok: true, action };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const getIncidentActionLogs = useCallback<SafecalContextValue['getIncidentActionLogs']>(
+    (incidentId) => {
+      const handle = dbRef.current;
+      if (!handle) return [];
+      try {
+        return handle.repository.listIncidentActionLogs(incidentId);
+      } catch {
+        return [];
+      }
+    },
+    [],
+  );
+
+  const reopenIncident = useCallback(
+    (incidentId: string) => {
+      const ok = runDbMutation((h) => {
+        const current = h.repository.listIncidents().find((i) => i.id === incidentId);
+        if (!current) return false;
+        let curState = current.state;
+        if (curState === 'resolved') {
+          h.repository.transitionIncident(incidentId, 'recovering');
+          curState = 'recovering';
+        }
+        if (curState === 'recovering' || curState === 'paused') {
+          h.repository.transitionIncident(incidentId, 'active');
+        }
+        h.repository.addNotification({
+          title: `Reopened: ${current.title}`,
+          body: 'Incident returned to active response mode.',
+          category: 'critical',
+          deepLinkUri: `safecal://incident/${incidentId}`,
+          isOfficial: false,
+          sourceName: null,
+        });
+        return true;
+      });
+      if (ok) refreshSnapshot();
     },
     [refreshSnapshot, runDbMutation],
   );
@@ -866,6 +1079,14 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
         if (curState === 'recovering') {
           h.repository.transitionIncident(incidentId, 'resolved');
         }
+        h.repository.addNotification({
+          title: `Resolved: ${current.title}`,
+          body: 'Incident log saved offline. Open recovery steps for follow-up.',
+          category: 'digest',
+          deepLinkUri: `safecal://incident/${incidentId}`,
+          isOfficial: false,
+          sourceName: null,
+        });
         return true;
       });
       if (ok) refreshSnapshot();
@@ -876,7 +1097,18 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
   const pauseIncident = useCallback(
     (incidentId: string) => {
       const ok = runDbMutation((h) => {
+        const current = h.repository.listIncidents().find((i) => i.id === incidentId);
         h.repository.transitionIncident(incidentId, 'paused');
+        if (current) {
+          h.repository.addNotification({
+            title: `Paused: ${current.title}`,
+            body: 'Tap to resume active incident mode whenever ready.',
+            category: 'digest',
+            deepLinkUri: `safecal://incident/${incidentId}`,
+            isOfficial: false,
+            sourceName: null,
+          });
+        }
         return true;
       });
       if (ok) refreshSnapshot();
@@ -887,7 +1119,18 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
   const resumeIncident = useCallback(
     (incidentId: string) => {
       const ok = runDbMutation((h) => {
+        const current = h.repository.listIncidents().find((i) => i.id === incidentId);
         h.repository.transitionIncident(incidentId, 'active');
+        if (current) {
+          h.repository.addNotification({
+            title: `Resumed: ${current.title}`,
+            body: 'Incident returned to active response mode.',
+            category: 'critical',
+            deepLinkUri: `safecal://incident/${incidentId}`,
+            isOfficial: false,
+            sourceName: null,
+          });
+        }
         return true;
       });
       if (ok) refreshSnapshot();
@@ -1273,6 +1516,65 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
     [refreshSnapshot, runDbMutation],
   );
 
+  const updateUserProfile = useCallback<SafecalContextValue['updateUserProfile']>(
+    (patch) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      try {
+        handle.repository.updateSettings({
+          ...patch,
+          ...(patch.countryCode && !patch.regionCode ? { regionCode: patch.countryCode } : {}),
+        });
+        refreshSnapshot();
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const addHouseholdMember = useCallback<SafecalContextValue['addHouseholdMember']>(
+    (input) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      try {
+        const member = handle.repository.upsertHouseholdMember(input);
+        refreshSnapshot();
+        return { ok: true, member };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const updateHouseholdMember = useCallback<SafecalContextValue['updateHouseholdMember']>(
+    (id, input) => {
+      const handle = dbRef.current;
+      if (!handle) return { ok: false, error: 'Local storage is not ready yet.' };
+      try {
+        const member = handle.repository.upsertHouseholdMember({ ...input, id });
+        refreshSnapshot();
+        return { ok: true, member };
+      } catch (error) {
+        return { ok: false, error: toSafeDatabaseErrorMessage(error) };
+      }
+    },
+    [refreshSnapshot],
+  );
+
+  const deleteHouseholdMember = useCallback(
+    (id: string) => {
+      const ok = runDbMutation((h) => {
+        h.repository.deleteHouseholdMember(id);
+        return true;
+      });
+      if (ok) refreshSnapshot();
+    },
+    [refreshSnapshot, runDbMutation],
+  );
+
   const deleteEmergencyContact = useCallback(
     (id: string) => {
       const ok = runDbMutation((h) => {
@@ -1305,7 +1607,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       setThemePreference,
       setIncidentLightMode,
       completeOnboarding,
-      updateUserProfile: (patch) => updateSettingsAndRefresh(patch),
+      updateUserProfile,
+      addHouseholdMember,
+      updateHouseholdMember,
+      deleteHouseholdMember,
       updateNotificationPreferences: (patch) => updateSettingsAndRefresh(patch),
       setRegionCode: (regionCode) => updateSettingsAndRefresh({ regionCode }),
       setNotificationsEnabled: (notificationsEnabled) =>
@@ -1329,6 +1634,11 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       deleteEvent,
       restoreEvent,
       startPlaybookIncident,
+      startCustomIncident,
+      updateIncidentDetails,
+      addIncidentAction,
+      getIncidentActionLogs,
+      reopenIncident,
       updateActionState,
       resolveIncident,
       pauseIncident,
@@ -1387,6 +1697,10 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       setIncidentLightMode,
       completeOnboarding,
       updateSettingsAndRefresh,
+      updateUserProfile,
+      addHouseholdMember,
+      updateHouseholdMember,
+      deleteHouseholdMember,
       toggleEventDone,
       addEvent,
       updateEvent,
@@ -1394,6 +1708,11 @@ export function SafecalProvider({ children }: { children: React.ReactNode }) {
       deleteEvent,
       restoreEvent,
       startPlaybookIncident,
+      startCustomIncident,
+      updateIncidentDetails,
+      addIncidentAction,
+      getIncidentActionLogs,
+      reopenIncident,
       updateActionState,
       resolveIncident,
       pauseIncident,

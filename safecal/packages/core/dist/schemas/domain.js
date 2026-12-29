@@ -88,4 +88,19 @@ export const CalendarEventSchema = z.object({
     updatedAtUtc: z.number().int(),
     deletedAtUtc: z.number().int().nullable().default(null),
 });
+export const PreparednessGoalSchema = z.enum([
+    'essential',
+    'balanced',
+    'comprehensive',
+]);
+export const HouseholdMemberSchema = z.object({
+    id: z.string().min(1),
+    fullName: z.string().min(1).max(120),
+    relationship: z.string().min(1).max(80),
+    phone: z.string().max(40).nullable().default(null),
+    email: z.string().email().max(120).nullable().default(null),
+    notes: z.string().max(1000).nullable().default(null),
+    isDependent: z.boolean().default(false),
+    sortOrder: z.number().int().min(0).default(0),
+});
 //# sourceMappingURL=domain.js.map

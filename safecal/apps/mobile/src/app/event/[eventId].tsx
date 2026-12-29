@@ -221,6 +221,21 @@ export default function EventDetailsScreen() {
           }}
         />
         <Button
+          label="Start Incident for This Event"
+          variant="outline"
+          leftIcon="alertTriangle"
+          onPress={() =>
+            router.push({
+              pathname: '/modals/quick-playbook-picker',
+              params: {
+                title: event.title,
+                category: event.category,
+                eventId: event.id,
+              },
+            })
+          }
+        />
+        <Button
           label="Delete Event"
           variant="ghost"
           leftIcon="trash"

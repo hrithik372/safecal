@@ -1,4 +1,21 @@
 import { PlaybookTemplateSchema, } from '../schemas/domain.js';
+export function mapPlaybookCategoryToEventCategory(category) {
+    switch (category) {
+        case 'weather':
+            return 'severe_weather';
+        case 'utility':
+            return 'power_outage';
+        case 'home_safety':
+            return 'fire_safety';
+        case 'natural_hazard':
+            return 'severe_weather';
+        case 'medical':
+            return 'medical';
+        case 'preparedness':
+        default:
+            return 'general';
+    }
+}
 const MS_PER_MIN = 60_000;
 const ALLOWED_TRANSITIONS = {
     draft: ['scheduled', 'active', 'archived'],
@@ -14,6 +31,11 @@ export function instantiatePlaybook(params) {
     const nowUtc = params.nowUtc ?? params.anchorTimeUtc;
     const incidentId = params.idFactory();
     const state = params.mode === 'immediate' ? 'active' : 'scheduled';
+    const maxPriority = playbook.steps.some((s) => s.isCritical || s.priority === 'critical')
+        ? 'critical'
+        : playbook.steps.some((s) => s.priority === 'high')
+            ? 'high'
+            : 'normal';
     const incident = {
         id: incidentId,
         circleId: params.circleId,
@@ -21,6 +43,11 @@ export function instantiatePlaybook(params) {
         playbookSlug: playbook.slug,
         playbookVersion: playbook.version,
         title: playbook.title,
+        category: params.category ?? mapPlaybookCategoryToEventCategory(playbook.category),
+        severity: params.severity ?? maxPriority,
+        description: params.description ?? null,
+        notes: params.notes ?? null,
+        sourceCalendarEventId: params.sourceCalendarEventId ?? null,
         state,
         anchorTimeUtc: params.anchorTimeUtc,
         timezoneIana: params.timezoneIana,

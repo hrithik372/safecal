@@ -50,6 +50,13 @@ export const localSettingsTable = sqliteTable('local_settings', {
   notifSoundEnabled: integer('notif_sound_enabled').notNull().default(1),
   notifVibrationEnabled: integer('notif_vibration_enabled').notNull().default(1),
   defaultReminderMin: integer('default_reminder_min').notNull().default(60),
+  // Added in Migration v8: profile & personalization fields
+  avatarPreset: text('avatar_preset').notNull().default('shield'),
+  phone: text('phone'),
+  countryCode: text('country_code').notNull().default('US'),
+  preferredLanguage: text('preferred_language').notNull().default('en'),
+  preferredCategoriesJson: text('preferred_categories_json').notNull().default('[]'),
+  preparednessGoal: text('preparedness_goal').notNull().default('balanced'),
   lastExportPreview: text('last_export_preview'),
   updatedAtUtc: integer('updated_at_utc').notNull().default(0),
 });
@@ -148,6 +155,12 @@ export const incidentsTable = sqliteTable(
     playbookSlug: text('playbook_slug'),
     playbookVersion: integer('playbook_version'),
     title: text('title').notNull(),
+    // Added in Migration v7: incident category, severity, user details & calendar link
+    category: text('category').notNull().default('general'),
+    severity: text('severity').notNull().default('high'),
+    description: text('description'),
+    notes: text('notes'),
+    sourceCalendarEventId: text('source_calendar_event_id'),
     state: text('state').notNull(),
     anchorTimeUtc: integer('anchor_time_utc').notNull(),
     timezoneIana: text('timezone_iana').notNull(),
@@ -356,6 +369,29 @@ export const checklistTasksTable = sqliteTable(
   ],
 );
 
+// Added in Migration v8: household members persisted offline
+export const householdMembersTable = sqliteTable(
+  'household_members',
+  {
+    id: text('id').primaryKey(),
+    circleId: text('circle_id')
+      .notNull()
+      .references(() => circlesTable.id, { onDelete: 'cascade' }),
+    fullName: text('full_name').notNull(),
+    relationship: text('relationship').notNull(),
+    phone: text('phone'),
+    email: text('email'),
+    notes: text('notes'),
+    isDependent: integer('is_dependent').notNull().default(0),
+    sortOrder: integer('sort_order').notNull().default(0),
+    updatedAtUtc: integer('updated_at_utc').notNull(),
+    deletedAtUtc: integer('deleted_at_utc'),
+  },
+  (table) => [
+    index('idx_household_members_order').on(table.circleId, table.deletedAtUtc, table.sortOrder),
+  ],
+);
+
 export const drizzleSchema = {
   schemaMigrationsTable,
   localSettingsTable,
@@ -374,6 +410,7 @@ export const drizzleSchema = {
   guidanceUserStateTable,
   actionChecklistsTable,
   checklistTasksTable,
+  householdMembersTable,
 };
 
 /**

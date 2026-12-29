@@ -22,6 +22,10 @@ import { MAX_FONT_SCALE, SPACE, TABULAR_NUMS, TYPOGRAPHY } from '@/theme/tokens'
 export default function HomeDashboardScreen() {
   const { palette } = useTheme();
   const {
+    user,
+    preparednessGoal,
+    preferredCategories,
+    incidents,
     events,
     playbooks,
     readiness,
@@ -73,7 +77,8 @@ export default function HomeDashboardScreen() {
             maxFontSizeMultiplier={MAX_FONT_SCALE}
             style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}
           >
-            Household Safety Plan
+            {user.displayName} · {preparednessGoal.toUpperCase()} PLAN
+            {preferredCategories.length > 0 ? ` · ${preferredCategories.length} focus areas` : ''}
           </Text>
           <OfflinePill />
         </View>
@@ -286,6 +291,19 @@ export default function HomeDashboardScreen() {
             />
           ))}
         </View>
+
+        <SectionHeader
+          title="Incidents & History"
+          actionLabel="View all"
+          onAction={() => router.push('/incidents')}
+        />
+        <ActionListRow
+          title={activeIncident ? `Active: ${activeIncident.title}` : `${incidents.length} recorded incident(s)`}
+          subtitle="Start a scenario, record safety notes, or review past recovery logs."
+          accentColor={activeIncident ? palette.emergency : palette.primary}
+          onPress={() => router.push('/incidents')}
+          showChevron
+        />
       </ScreenContainer>
     </>
   );

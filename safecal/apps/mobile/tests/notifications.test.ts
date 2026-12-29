@@ -354,7 +354,7 @@ describe('SQLite migration v6: notification preferences & history persistence', 
     try {
       const db1 = createDiskExecutor(file);
       const mig = runMigrations(db1, SAFECAL_MIGRATIONS, now);
-      expect(mig.appliedVersions).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(mig.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       expect(getCurrentSchemaVersion(db1)).toBe(LATEST_SCHEMA_VERSION);
 
       seedDatabaseIfNeeded(db1, { nowUtc: now, timezoneIana: 'UTC' });

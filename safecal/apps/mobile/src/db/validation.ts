@@ -5,9 +5,11 @@ import {
   ChecklistCategoryIdSchema,
   ChecklistPhaseSchema,
   ContactCategorySchema,
+  EventCategorySchema,
   IncidentStateSchema,
   PhaseSchema,
   PlaybookTemplateSchema,
+  PreparednessGoalSchema,
   PrioritySchema,
   isValidPhoneNumber,
 } from '@safecal/core';
@@ -49,6 +51,12 @@ export const PersistedSettingsSchema = z.object({
   notifSoundEnabled: z.boolean().default(true),
   notifVibrationEnabled: z.boolean().default(true),
   defaultReminderMin: z.number().int().min(0).max(10080).default(60),
+  avatarPreset: z.string().min(1).max(32).default('shield'),
+  phone: z.string().trim().max(40).nullable().default(null),
+  countryCode: z.string().min(2).max(8).default('US'),
+  preferredLanguage: z.string().min(2).max(12).default('en'),
+  preferredCategories: z.array(EventCategorySchema).default([]),
+  preparednessGoal: PreparednessGoalSchema.default('balanced'),
   lastExportPreview: z.string().nullable(),
   updatedAtUtc: z.number().int().nonnegative(),
 });
@@ -142,6 +150,64 @@ export const IncidentActionUpdateSchema = z.object({
 export const IncidentStateUpdateSchema = z.object({
   state: IncidentStateSchema,
 });
+
+export const CustomIncidentCreateSchema = z.object({
+  title: z.string().trim().min(1, 'Incident title is required.').max(120),
+  category: EventCategorySchema.default('general'),
+  severity: PrioritySchema.default('high'),
+  description: z.string().trim().max(2000).nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  startedAtUtc: z.number().int().positive().optional(),
+  sourceCalendarEventId: z.string().min(1).nullable().optional(),
+  initialSteps: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(160),
+        bullets: z.array(z.string().trim().min(1).max(240)).min(1).max(4).optional(),
+        phase: PhaseSchema.default('respond'),
+        priority: PrioritySchema.default('high'),
+      }),
+    )
+    .optional(),
+});
+
+export const IncidentDetailsUpdateSchema = z.object({
+  title: z.string().trim().min(1, 'Incident title is required.').max(120).optional(),
+  category: EventCategorySchema.optional(),
+  severity: PrioritySchema.optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  startedAtUtc: z.number().int().positive().optional(),
+});
+
+export const IncidentActionCreateSchema = z.object({
+  title: z.string().trim().min(1, 'Action title is required.').max(160),
+  bullets: z.array(z.string().trim().min(1).max(240)).max(4).optional(),
+  phase: PhaseSchema.default('respond'),
+  priority: PrioritySchema.default('high'),
+  isCritical: z.boolean().default(false),
+});
+
+export const HouseholdMemberInputSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    fullName: z.string().trim().min(1, 'Full name is required.').max(120),
+    relationship: z.string().trim().min(1, 'Relationship is required.').max(80),
+    phone: z.string().trim().max(40).nullable().optional(),
+    email: z.string().trim().email('Enter a valid email address.').max(120).nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+    isDependent: z.boolean().default(false),
+    sortOrder: z.number().int().min(0).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.phone && !isValidPhoneNumber(data.phone, 'family')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Enter a valid phone number (6–15 digits) or leave blank.',
+      });
+    }
+  });
 
 export const ChecklistCreateSchema = z.object({
   id: z.string().min(1).optional(),

@@ -4,6 +4,7 @@ import { router, Stack } from 'expo-router';
 import {
   GUIDANCE_CATALOG,
   GUIDANCE_CATEGORIES,
+  getGuidanceSlugForEventCategory,
   searchGuidance,
   type GuidanceCategoryId,
 } from '@safecal/core';
@@ -34,6 +35,7 @@ export default function GuidanceLibraryScreen() {
   const {
     playbooks,
     region,
+    preferredCategories,
     bookmarkedGuidanceSlugs,
     recentGuidanceSlugs,
     toggleGuidanceBookmark,
@@ -73,6 +75,11 @@ export default function GuidanceLibraryScreen() {
         ? recentEntries
         : searchResults;
 
+  const recommendedEntries = useMemo(() => {
+    const slugs = new Set(preferredCategories.map(getGuidanceSlugForEventCategory));
+    return GUIDANCE_CATALOG.filter((e) => slugs.has(e.slug));
+  }, [preferredCategories]);
+
   const showCategoryGrid = tab === 'browse' && !query.trim() && selectedCategory === 'all';
 
   return (
@@ -104,6 +111,31 @@ export default function GuidanceLibraryScreen() {
           title="Offline Guidance Ready"
           message={`All 10 core safety guides & 8 playbooks work offline. External agency reference links require internet. Emergency number (${region.code}): ${region.emergencyNumber}.`}
         />
+
+        {showCategoryGrid && recommendedEntries.length > 0 && (
+          <>
+            <SectionHeader
+              title="Recommended for Your Profile"
+              actionLabel="Edit"
+              onAction={() => router.push('/profile')}
+            />
+            <View style={styles.list}>
+              {recommendedEntries.slice(0, 3).map((entry) => {
+                const sev = getGuidanceSeverityStyle(entry.severity, palette);
+                return (
+                  <ActionListRow
+                    key={`rec-${entry.slug}`}
+                    title={entry.title}
+                    subtitle={`Matches your profile preference · ${sev.label}`}
+                    accentColor={palette.primary}
+                    onPress={() => router.push(`/guidance/${entry.slug}`)}
+                    showChevron
+                  />
+                );
+              })}
+            </View>
+          </>
+        )}
 
         {showCategoryGrid && (
           <>

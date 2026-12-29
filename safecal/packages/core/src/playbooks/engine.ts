@@ -1,11 +1,34 @@
 import {
   PlaybookTemplateSchema,
   type ActionEventLog,
+  type EventCategory,
   type Incident,
   type IncidentAction,
   type IncidentState,
+  type PlaybookCategory,
   type PlaybookTemplate,
+  type Priority,
 } from '../schemas/domain.js';
+
+export function mapPlaybookCategoryToEventCategory(
+  category: PlaybookCategory,
+): EventCategory {
+  switch (category) {
+    case 'weather':
+      return 'severe_weather';
+    case 'utility':
+      return 'power_outage';
+    case 'home_safety':
+      return 'fire_safety';
+    case 'natural_hazard':
+      return 'severe_weather';
+    case 'medical':
+      return 'medical';
+    case 'preparedness':
+    default:
+      return 'general';
+  }
+}
 
 const MS_PER_MIN = 60_000;
 
@@ -28,6 +51,11 @@ export interface InstantiatePlaybookParams {
   nowUtc?: number;
   sourcePlaybookId?: string | null;
   actorId?: string | null;
+  category?: EventCategory;
+  severity?: Priority;
+  description?: string | null;
+  notes?: string | null;
+  sourceCalendarEventId?: string | null;
   idFactory: () => string;
 }
 
@@ -40,6 +68,11 @@ export function instantiatePlaybook(params: InstantiatePlaybookParams): {
   const nowUtc = params.nowUtc ?? params.anchorTimeUtc;
   const incidentId = params.idFactory();
   const state: IncidentState = params.mode === 'immediate' ? 'active' : 'scheduled';
+  const maxPriority: Priority = playbook.steps.some((s) => s.isCritical || s.priority === 'critical')
+    ? 'critical'
+    : playbook.steps.some((s) => s.priority === 'high')
+      ? 'high'
+      : 'normal';
 
   const incident: Incident = {
     id: incidentId,
@@ -48,6 +81,11 @@ export function instantiatePlaybook(params: InstantiatePlaybookParams): {
     playbookSlug: playbook.slug,
     playbookVersion: playbook.version,
     title: playbook.title,
+    category: params.category ?? mapPlaybookCategoryToEventCategory(playbook.category),
+    severity: params.severity ?? maxPriority,
+    description: params.description ?? null,
+    notes: params.notes ?? null,
+    sourceCalendarEventId: params.sourceCalendarEventId ?? null,
     state,
     anchorTimeUtc: params.anchorTimeUtc,
     timezoneIana: params.timezoneIana,

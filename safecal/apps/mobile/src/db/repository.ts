@@ -15,11 +15,13 @@ import {
   type EventCategory,
   type EventChecklistItem,
   type EventStatus,
+  type HouseholdMember,
   type Incident,
   type IncidentAction,
   type IncidentState,
   type Phase,
   type PlaybookTemplate,
+  type PreparednessGoal,
   type Priority,
   type RankedAlarm,
 } from '@safecal/core';
@@ -29,9 +31,13 @@ import { DEFAULT_CIRCLE_ID, DEFAULT_SETTINGS_ID, seedDatabaseIfNeeded } from './
 import {
   ChecklistCreateSchema,
   ChecklistTaskInputSchema,
+  CustomIncidentCreateSchema,
   EmergencyContactInputSchema,
   EventUpsertSchema,
+  HouseholdMemberInputSchema,
+  IncidentActionCreateSchema,
   IncidentActionUpdateSchema,
+  IncidentDetailsUpdateSchema,
   NotificationInputSchema,
   PersistedSettingsSchema,
   PlaybookTemplateSchema,
@@ -134,6 +140,7 @@ export interface DatabaseSnapshot {
   guidanceStates: PersistedGuidanceState[];
   checklists: PersistedChecklist[];
   checklistTasks: PersistedChecklistTask[];
+  householdMembers: HouseholdMember[];
 }
 
 export interface IntegrityCheckResult {
@@ -230,6 +237,15 @@ export function createSafecalRepository(
         notifSoundEnabled: Number(row['notif_sound_enabled'] ?? 1) === 1,
         notifVibrationEnabled: Number(row['notif_vibration_enabled'] ?? 1) === 1,
         defaultReminderMin: Number(row['default_reminder_min'] ?? 60),
+        avatarPreset: String(row['avatar_preset'] ?? 'shield'),
+        phone: row['phone'] == null ? null : String(row['phone']),
+        countryCode: String(row['country_code'] ?? row['region_code'] ?? 'US'),
+        preferredLanguage: String(row['preferred_language'] ?? 'en'),
+        preferredCategories: parseJsonSafe<EventCategory[]>(
+          String(row['preferred_categories_json'] ?? '[]'),
+          [],
+        ),
+        preparednessGoal: String(row['preparedness_goal'] ?? 'balanced') as PreparednessGoal,
         lastExportPreview:
           row['last_export_preview'] == null ? null : String(row['last_export_preview']),
         updatedAtUtc: Number(row['updated_at_utc'] ?? 0),
@@ -272,6 +288,12 @@ export function createSafecalRepository(
         notif_sound_enabled = ?,
         notif_vibration_enabled = ?,
         default_reminder_min = ?,
+        avatar_preset = ?,
+        phone = ?,
+        country_code = ?,
+        preferred_language = ?,
+        preferred_categories_json = ?,
+        preparedness_goal = ?,
         last_export_preview = ?,
         updated_at_utc = ?
        WHERE id = ?`,
@@ -300,6 +322,12 @@ export function createSafecalRepository(
         merged.notifSoundEnabled ? 1 : 0,
         merged.notifVibrationEnabled ? 1 : 0,
         merged.defaultReminderMin,
+        merged.avatarPreset,
+        merged.phone,
+        merged.countryCode,
+        merged.preferredLanguage,
+        JSON.stringify(merged.preferredCategories),
+        merged.preparednessGoal,
         merged.lastExportPreview,
         merged.updatedAtUtc,
         DEFAULT_SETTINGS_ID,
@@ -582,6 +610,14 @@ export function createSafecalRepository(
       playbookVersion:
         row['playbook_version'] == null ? null : Number(row['playbook_version']),
       title: String(row['title']),
+      category: (row['category'] == null ? 'general' : String(row['category'])) as EventCategory,
+      severity: (row['severity'] == null ? 'high' : String(row['severity'])) as Priority,
+      description: row['description'] == null ? null : String(row['description']),
+      notes: row['notes'] == null ? null : String(row['notes']),
+      sourceCalendarEventId:
+        row['source_calendar_event_id'] == null
+          ? null
+          : String(row['source_calendar_event_id']),
       state: String(row['state']) as IncidentState,
       anchorTimeUtc: Number(row['anchor_time_utc']),
       timezoneIana: String(row['timezone_iana']),
@@ -656,6 +692,11 @@ export function createSafecalRepository(
     mode: 'immediate' | 'scheduled';
     anchorTimeUtc: number;
     timezoneIana: string;
+    category?: EventCategory;
+    severity?: Priority;
+    description?: string | null;
+    notes?: string | null;
+    sourceCalendarEventId?: string | null;
     nowUtc?: number;
   }): { incident: Incident; actions: IncidentAction[]; initialLog: ActionEventLog[] } {
     const nowUtc = params.nowUtc ?? Date.now();
@@ -667,6 +708,11 @@ export function createSafecalRepository(
       mode: params.mode,
       nowUtc,
       sourcePlaybookId: `tpl:${params.playbook.slug}:v${params.playbook.version}`,
+      category: params.category,
+      severity: params.severity,
+      description: params.description ?? null,
+      notes: params.notes ?? null,
+      sourceCalendarEventId: params.sourceCalendarEventId ?? null,
       idFactory: () => makeId('inc'),
     });
 
@@ -674,9 +720,10 @@ export function createSafecalRepository(
       db.run(
         `INSERT INTO incidents (
           id, circle_id, source_playbook_id, playbook_slug, playbook_version,
-          title, state, anchor_time_utc, timezone_iana, started_at_utc,
+          title, category, severity, description, notes, source_calendar_event_id,
+          state, anchor_time_utc, timezone_iana, started_at_utc,
           resolved_at_utc, version_clock, updated_at_utc, deleted_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         [
           incident.id,
           incident.circleId,
@@ -684,6 +731,11 @@ export function createSafecalRepository(
           incident.playbookSlug,
           incident.playbookVersion,
           incident.title,
+          incident.category ?? 'general',
+          incident.severity ?? 'high',
+          incident.description ?? null,
+          incident.notes ?? null,
+          incident.sourceCalendarEventId ?? null,
           incident.state,
           incident.anchorTimeUtc,
           incident.timezoneIana,
@@ -849,6 +901,334 @@ export function createSafecalRepository(
       enqueueOutbox('incident', incidentId, 'upsert', updated, nowUtc);
       return updated;
     });
+  }
+
+  function createCustomIncident(params: {
+    title: string;
+    category: EventCategory;
+    severity: Priority;
+    description?: string | null;
+    notes?: string | null;
+    startedAtUtc?: number;
+    timezoneIana: string;
+    sourceCalendarEventId?: string | null;
+    initialSteps?: Array<{
+      title: string;
+      bullets?: string[];
+      phase?: Phase;
+      priority?: Priority;
+    }>;
+    nowUtc?: number;
+  }): { incident: Incident; actions: IncidentAction[] } {
+    const validated = validateOrThrow(CustomIncidentCreateSchema, params, 'Custom incident');
+    const nowUtc = params.nowUtc ?? Date.now();
+    const startedAtUtc = validated.startedAtUtc ?? nowUtc;
+    const incidentId = makeId('inc');
+
+    const defaultSteps =
+      validated.initialSteps && validated.initialSteps.length > 0
+        ? validated.initialSteps
+        : [
+            {
+              title: 'Assess immediate safety and move away from danger',
+              bullets: ['Check everyone in the household is accounted for.'],
+              phase: 'respond' as Phase,
+              priority: validated.severity,
+            },
+            {
+              title: 'Contact trusted household members or emergency services if needed',
+              bullets: ['Only place calls intentionally when safe to do so.'],
+              phase: 'respond' as Phase,
+              priority: validated.severity,
+            },
+            {
+              title: 'Record observations and follow-up recovery actions',
+              bullets: ['Keep user notes updated for post-incident review.'],
+              phase: 'recover' as Phase,
+              priority: 'normal' as Priority,
+            },
+          ];
+
+    const incident: Incident = {
+      id: incidentId,
+      circleId,
+      sourcePlaybookId: null,
+      playbookSlug: null,
+      playbookVersion: null,
+      title: validated.title,
+      category: validated.category,
+      severity: validated.severity,
+      description: validated.description ?? null,
+      notes: validated.notes ?? null,
+      sourceCalendarEventId: validated.sourceCalendarEventId ?? null,
+      state: 'active',
+      anchorTimeUtc: startedAtUtc,
+      timezoneIana: params.timezoneIana,
+      startedAtUtc,
+      resolvedAtUtc: null,
+      versionClock: 1,
+      updatedAtUtc: nowUtc,
+      deletedAtUtc: null,
+    };
+
+    return db.transaction(() => {
+      db.run(
+        `INSERT INTO incidents (
+          id, circle_id, source_playbook_id, playbook_slug, playbook_version,
+          title, category, severity, description, notes, source_calendar_event_id,
+          state, anchor_time_utc, timezone_iana, started_at_utc,
+          resolved_at_utc, version_clock, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, NULL)`,
+        [
+          incident.id,
+          incident.circleId,
+          incident.title,
+          incident.category ?? 'general',
+          incident.severity ?? 'high',
+          incident.description ?? null,
+          incident.notes ?? null,
+          incident.sourceCalendarEventId ?? null,
+          incident.state,
+          incident.anchorTimeUtc,
+          incident.timezoneIana,
+          incident.startedAtUtc,
+          incident.updatedAtUtc,
+        ],
+      );
+
+      const actions: IncidentAction[] = defaultSteps.map((step, idx) => ({
+        id: makeId('act'),
+        incidentId,
+        sortOrder: idx + 1,
+        offsetMinutes: idx * 15,
+        dueAtUtc: startedAtUtc + idx * 15 * 60_000,
+        phase: step.phase ?? 'respond',
+        priority: step.priority ?? validated.severity,
+        roleTag: 'any_adult',
+        title: step.title,
+        bullets:
+          step.bullets && step.bullets.length > 0
+            ? step.bullets
+            : ['User-entered emergency step.'],
+        isCritical: (step.priority ?? validated.severity) === 'critical',
+        escalationAfterMin: null,
+        state: 'pending',
+        deferredUntilUtc: null,
+        completedAtUtc: null,
+        note: null,
+        versionClock: 1,
+        updatedAtUtc: nowUtc,
+      }));
+
+      for (const a of actions) {
+        db.run(
+          `INSERT INTO incident_actions (
+            id, incident_id, sort_order, offset_minutes, due_at_utc, phase, priority,
+            role_tag, title, bullets_json, is_critical, escalation_after_min,
+            state, deferred_until_utc, completed_at_utc, note, version_clock, updated_at_utc
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            a.id,
+            a.incidentId,
+            a.sortOrder,
+            a.offsetMinutes,
+            a.dueAtUtc,
+            a.phase,
+            a.priority,
+            a.roleTag,
+            a.title,
+            JSON.stringify(a.bullets),
+            a.isCritical ? 1 : 0,
+            a.escalationAfterMin,
+            a.state,
+            a.deferredUntilUtc,
+            a.completedAtUtc,
+            a.note,
+            a.versionClock,
+            a.updatedAtUtc,
+          ],
+        );
+        db.run(
+          `INSERT INTO action_event_log (id, op_id, incident_action_id, actor_id, event_type, payload_json, occurred_at_utc)
+           VALUES (?, ?, ?, NULL, 'created', ?, ?)`,
+          [makeId('log'), makeId('op'), a.id, JSON.stringify({ custom: true }), nowUtc],
+        );
+      }
+
+      enqueueOutbox('incident', incident.id, 'upsert', incident, nowUtc);
+      return { incident, actions };
+    });
+  }
+
+  function updateIncidentDetails(
+    incidentId: string,
+    patch: {
+      title?: string;
+      category?: EventCategory;
+      severity?: Priority;
+      description?: string | null;
+      notes?: string | null;
+      startedAtUtc?: number;
+    },
+    nowUtc: number = Date.now(),
+  ): Incident {
+    const validated = validateOrThrow(IncidentDetailsUpdateSchema, patch, 'Incident details');
+    return db.transaction(() => {
+      const row = db.getFirst<Record<string, unknown>>(
+        `SELECT * FROM incidents WHERE id = ? AND deleted_at_utc IS NULL`,
+        [incidentId],
+      );
+      if (!row) {
+        throw new DatabaseError({ code: 'DB_NOT_FOUND', message: 'Incident not found.' });
+      }
+      const existing = mapIncidentRow(row);
+      const updated: Incident = {
+        ...existing,
+        title: validated.title ?? existing.title,
+        category: validated.category ?? existing.category ?? 'general',
+        severity: validated.severity ?? existing.severity ?? 'high',
+        description:
+          validated.description !== undefined
+            ? validated.description
+            : (existing.description ?? null),
+        notes: validated.notes !== undefined ? validated.notes : (existing.notes ?? null),
+        startedAtUtc:
+          validated.startedAtUtc !== undefined ? validated.startedAtUtc : existing.startedAtUtc,
+        anchorTimeUtc:
+          validated.startedAtUtc !== undefined ? validated.startedAtUtc : existing.anchorTimeUtc,
+        versionClock: existing.versionClock + 1,
+        updatedAtUtc: nowUtc,
+      };
+      db.run(
+        `UPDATE incidents SET
+          title = ?, category = ?, severity = ?, description = ?, notes = ?,
+          started_at_utc = ?, anchor_time_utc = ?, version_clock = ?, updated_at_utc = ?
+         WHERE id = ?`,
+        [
+          updated.title,
+          updated.category ?? 'general',
+          updated.severity ?? 'high',
+          updated.description ?? null,
+          updated.notes ?? null,
+          updated.startedAtUtc,
+          updated.anchorTimeUtc,
+          updated.versionClock,
+          updated.updatedAtUtc,
+          incidentId,
+        ],
+      );
+      enqueueOutbox('incident', incidentId, 'upsert', updated, nowUtc);
+      return updated;
+    });
+  }
+
+  function addIncidentAction(
+    incidentId: string,
+    input: {
+      title: string;
+      bullets?: string[];
+      phase?: Phase;
+      priority?: Priority;
+      isCritical?: boolean;
+    },
+    nowUtc: number = Date.now(),
+  ): IncidentAction {
+    const validated = validateOrThrow(IncidentActionCreateSchema, input, 'Incident action');
+    return db.transaction(() => {
+      const incRow = db.getFirst<Record<string, unknown>>(
+        `SELECT * FROM incidents WHERE id = ? AND deleted_at_utc IS NULL`,
+        [incidentId],
+      );
+      if (!incRow) {
+        throw new DatabaseError({ code: 'DB_NOT_FOUND', message: 'Incident not found.' });
+      }
+      const existing = listIncidentActions(incidentId);
+      const nextOrder = existing.reduce((max, a) => Math.max(max, a.sortOrder), 0) + 1;
+      const action: IncidentAction = {
+        id: makeId('act'),
+        incidentId,
+        sortOrder: nextOrder,
+        offsetMinutes: 0,
+        dueAtUtc: nowUtc,
+        phase: validated.phase,
+        priority: validated.priority,
+        roleTag: 'any_adult',
+        title: validated.title,
+        bullets:
+          validated.bullets && validated.bullets.length > 0
+            ? validated.bullets
+            : ['User-added action item.'],
+        isCritical: validated.isCritical || validated.priority === 'critical',
+        escalationAfterMin: null,
+        state: 'pending',
+        deferredUntilUtc: null,
+        completedAtUtc: null,
+        note: null,
+        versionClock: 1,
+        updatedAtUtc: nowUtc,
+      };
+      db.run(
+        `INSERT INTO incident_actions (
+          id, incident_id, sort_order, offset_minutes, due_at_utc, phase, priority,
+          role_tag, title, bullets_json, is_critical, escalation_after_min,
+          state, deferred_until_utc, completed_at_utc, note, version_clock, updated_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          action.id,
+          action.incidentId,
+          action.sortOrder,
+          action.offsetMinutes,
+          action.dueAtUtc,
+          action.phase,
+          action.priority,
+          action.roleTag,
+          action.title,
+          JSON.stringify(action.bullets),
+          action.isCritical ? 1 : 0,
+          action.escalationAfterMin,
+          action.state,
+          action.deferredUntilUtc,
+          action.completedAtUtc,
+          action.note,
+          action.versionClock,
+          action.updatedAtUtc,
+        ],
+      );
+      db.run(
+        `INSERT INTO action_event_log (id, op_id, incident_action_id, actor_id, event_type, payload_json, occurred_at_utc)
+         VALUES (?, ?, ?, NULL, 'created', ?, ?)`,
+        [makeId('log'), makeId('op'), action.id, JSON.stringify({ userAdded: true }), nowUtc],
+      );
+      enqueueOutbox('incident_action', action.id, 'upsert', action, nowUtc);
+      return action;
+    });
+  }
+
+  function listIncidentActionLogs(
+    incidentId: string,
+  ): Array<ActionEventLog & { actionTitle: string }> {
+    return db
+      .getAll<Record<string, unknown>>(
+        `SELECT l.*, a.title AS action_title
+         FROM action_event_log l
+         INNER JOIN incident_actions a ON a.id = l.incident_action_id
+         WHERE a.incident_id = ?
+         ORDER BY l.occurred_at_utc DESC`,
+        [incidentId],
+      )
+      .map((row) => ({
+        id: String(row['id']),
+        opId: String(row['op_id']),
+        incidentActionId: String(row['incident_action_id']),
+        actorId: row['actor_id'] == null ? null : String(row['actor_id']),
+        eventType: String(row['event_type']) as ActionLogEventType,
+        payload:
+          row['payload_json'] == null
+            ? null
+            : parseJsonSafe<Record<string, unknown>>(String(row['payload_json']), {}),
+        occurredAtUtc: Number(row['occurred_at_utc']),
+        actionTitle: String(row['action_title'] ?? ''),
+      }));
   }
 
   function listActionLogs(incidentActionId: string): ActionEventLog[] {
@@ -1796,6 +2176,106 @@ export function createSafecalRepository(
     });
   }
 
+  // ── Household Members (Migration v8) ─────────────────────────────────────
+  function listHouseholdMembers(): HouseholdMember[] {
+    return db
+      .getAll<Record<string, unknown>>(
+        `SELECT * FROM household_members WHERE circle_id = ? AND deleted_at_utc IS NULL ORDER BY sort_order ASC, updated_at_utc ASC`,
+        [circleId],
+      )
+      .map((row) => ({
+        id: String(row['id']),
+        fullName: String(row['full_name']),
+        relationship: String(row['relationship']),
+        phone: row['phone'] == null ? null : String(row['phone']),
+        email: row['email'] == null ? null : String(row['email']),
+        notes: row['notes'] == null ? null : String(row['notes']),
+        isDependent: Number(row['is_dependent'] ?? 0) === 1,
+        sortOrder: Number(row['sort_order'] ?? 0),
+      }));
+  }
+
+  function upsertHouseholdMember(
+    input: {
+      id?: string;
+      fullName: string;
+      relationship: string;
+      phone?: string | null;
+      email?: string | null;
+      notes?: string | null;
+      isDependent?: boolean;
+      sortOrder?: number;
+    },
+    nowUtc: number = Date.now(),
+  ): HouseholdMember {
+    const validated = validateOrThrow(
+      HouseholdMemberInputSchema,
+      {
+        ...input,
+        phone: input.phone?.trim() || null,
+        email: input.email?.trim() || null,
+        notes: input.notes?.trim() || null,
+      },
+      'Household member',
+    );
+    const id = validated.id ?? makeId('hm');
+    return db.transaction(() => {
+      const existing = listHouseholdMembers();
+      const maxOrder = existing.reduce((max, m) => Math.max(max, m.sortOrder), 0);
+      const sortOrder = validated.sortOrder ?? (validated.id ? existing.find((m) => m.id === validated.id)?.sortOrder ?? maxOrder + 1 : maxOrder + 1);
+      db.run(
+        `INSERT INTO household_members (
+          id, circle_id, full_name, relationship, phone, email, notes,
+          is_dependent, sort_order, updated_at_utc, deleted_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET
+          full_name = excluded.full_name,
+          relationship = excluded.relationship,
+          phone = excluded.phone,
+          email = excluded.email,
+          notes = excluded.notes,
+          is_dependent = excluded.is_dependent,
+          sort_order = excluded.sort_order,
+          updated_at_utc = excluded.updated_at_utc,
+          deleted_at_utc = NULL`,
+        [
+          id,
+          circleId,
+          validated.fullName,
+          validated.relationship,
+          validated.phone ?? null,
+          validated.email ?? null,
+          validated.notes ?? null,
+          validated.isDependent ? 1 : 0,
+          sortOrder,
+          nowUtc,
+        ],
+      );
+      const saved: HouseholdMember = {
+        id,
+        fullName: validated.fullName,
+        relationship: validated.relationship,
+        phone: validated.phone ?? null,
+        email: validated.email ?? null,
+        notes: validated.notes ?? null,
+        isDependent: validated.isDependent,
+        sortOrder,
+      };
+      enqueueOutbox('household_member', id, 'upsert', saved, nowUtc);
+      return saved;
+    });
+  }
+
+  function deleteHouseholdMember(id: string, nowUtc: number = Date.now()): void {
+    db.transaction(() => {
+      db.run(
+        `UPDATE household_members SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?`,
+        [nowUtc, nowUtc, id],
+      );
+      enqueueOutbox('household_member', id, 'delete', { deletedAtUtc: nowUtc }, nowUtc);
+    });
+  }
+
   function loadSnapshot(): DatabaseSnapshot {
     return {
       settings: getSettings(),
@@ -1809,6 +2289,7 @@ export function createSafecalRepository(
       guidanceStates: listGuidanceStates(),
       checklists: listChecklists(),
       checklistTasks: listChecklistTasks(),
+      householdMembers: listHouseholdMembers(),
     };
   }
 
@@ -1820,6 +2301,7 @@ export function createSafecalRepository(
         DELETE FROM notifications;
         DELETE FROM guidance_user_state;
         DELETE FROM checklist_tasks;
+        DELETE FROM household_members;
         DELETE FROM action_checklists;
         DELETE FROM action_event_log;
         DELETE FROM incident_actions;
@@ -1851,9 +2333,13 @@ export function createSafecalRepository(
     listIncidents,
     listIncidentActions,
     createIncidentFromPlaybook,
+    createCustomIncident,
+    updateIncidentDetails,
+    addIncidentAction,
     updateIncidentActionState,
     transitionIncident,
     listActionLogs,
+    listIncidentActionLogs,
     listSupplies,
     upsertSupplyItem,
     deleteSupplyItem,
@@ -1888,6 +2374,9 @@ export function createSafecalRepository(
     reorderChecklistTasks,
     resetChecklist,
     deleteChecklist,
+    listHouseholdMembers,
+    upsertHouseholdMember,
+    deleteHouseholdMember,
     loadSnapshot,
     resetUserDataAndReseed,
   };

@@ -113,6 +113,25 @@ export const CalendarEventSchema = z.object({
 });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
 
+export const PreparednessGoalSchema = z.enum([
+  'essential',
+  'balanced',
+  'comprehensive',
+]);
+export type PreparednessGoal = z.infer<typeof PreparednessGoalSchema>;
+
+export const HouseholdMemberSchema = z.object({
+  id: z.string().min(1),
+  fullName: z.string().min(1).max(120),
+  relationship: z.string().min(1).max(80),
+  phone: z.string().max(40).nullable().default(null),
+  email: z.string().email().max(120).nullable().default(null),
+  notes: z.string().max(1000).nullable().default(null),
+  isDependent: z.boolean().default(false),
+  sortOrder: z.number().int().min(0).default(0),
+});
+export type HouseholdMember = z.infer<typeof HouseholdMemberSchema>;
+
 export interface Incident {
   id: string;
   circleId: string;
@@ -120,6 +139,11 @@ export interface Incident {
   playbookSlug: string | null;
   playbookVersion: number | null;
   title: string;
+  category?: EventCategory;
+  severity?: Priority;
+  description?: string | null;
+  notes?: string | null;
+  sourceCalendarEventId?: string | null;
   state: IncidentState;
   anchorTimeUtc: number;
   timezoneIana: string;

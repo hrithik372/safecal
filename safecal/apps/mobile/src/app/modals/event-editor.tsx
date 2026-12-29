@@ -29,7 +29,14 @@ import { EVENT_CATEGORIES } from '@/features/calendar/categories';
 export default function EventEditorModal() {
   const { palette } = useTheme();
   const params = useLocalSearchParams<{ eventId?: string; date?: string }>();
-  const { events, notificationsEnabled, addEvent, updateEvent } = useSafecal();
+  const {
+    events,
+    notificationsEnabled,
+    preferredCategories,
+    defaultReminderMin,
+    addEvent,
+    updateEvent,
+  } = useSafecal();
 
   const existing = useMemo(
     () =>
@@ -58,7 +65,9 @@ export default function EventEditorModal() {
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
-  const [category, setCategory] = useState<EventCategory>(existing?.category ?? 'general');
+  const [category, setCategory] = useState<EventCategory>(
+    existing?.category ?? preferredCategories[0] ?? 'general',
+  );
   const [phase, setPhase] = useState<Phase>(existing?.phase ?? 'prepare');
   const [priority, setPriority] = useState<Priority>(existing?.priority ?? 'high');
   const [isAllDay, setIsAllDay] = useState(existing?.isAllDay ?? false);
@@ -68,7 +77,7 @@ export default function EventEditorModal() {
   const [endTime, setEndTime] = useState(toTimeInput(initialEnd));
   const [rrule, setRrule] = useState<string>(existing?.rrule ?? '');
   const [reminders, setReminders] = useState<number[]>(
-    existing ? [...existing.reminderOffsetsMin] : [1440, 60],
+    existing ? [...existing.reminderOffsetsMin] : [defaultReminderMin],
   );
   const [checklist, setChecklist] = useState<EventChecklistItem[]>(
     existing ? [...existing.checklist] : [],

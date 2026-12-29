@@ -10,4 +10,5 @@ export * from './recurrence/rrule.js';
 export * from './alarms/reconciler.js';
 export * from './readiness/score.js';
 export * from './ics/exporter.js';
+export * from './binder/builder.js';
 export * from './sync/merge.js';

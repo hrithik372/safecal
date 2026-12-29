@@ -430,6 +430,12 @@ export default function UserProfileScreen() {
             showChevron
           />
           <ActionListRow
+            title="Emergency Binder (PDF & Sharing)"
+            subtitle="Export contacts, plans, and opt-in records offline"
+            onPress={() => router.push('/binder')}
+            showChevron
+          />
+          <ActionListRow
             title="Data & .ics Export"
             subtitle="Export calendar offline"
             onPress={() => router.push('/settings/data')}

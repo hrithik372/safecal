@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useSafecal } from '@/store/SafecalStore';
+import { confirmAndCall } from '@/features/contacts/callHelper';
 import {
   ActionListRow,
   AppIcon,
@@ -36,6 +37,13 @@ export default function VaultAndSuppliesScreen() {
 
         {segment === 'vault' ? (
           <View style={styles.list}>
+            <ActionListRow
+              title="Emergency Binder & Export (PDF / .ics)"
+              subtitle="Review, select sections, and share your household packet offline"
+              accentColor={palette.primary}
+              onPress={() => router.push('/binder')}
+              showChevron
+            />
             <ActionListRow
               title={`Emergency Contacts (${contacts.length})`}
               subtitle="Personal contacts, favourites & official emergency services directory"
@@ -86,7 +94,7 @@ export default function VaultAndSuppliesScreen() {
                       size="sm"
                       fullWidth={false}
                       leftIcon="phone"
-                      onPress={() => Linking.openURL(`tel:${entry.phone}`)}
+                      onPress={() => confirmAndCall(entry.title, entry.phone!)}
                     />
                   )}
                 </Card>

@@ -203,16 +203,16 @@ export function createSafecalBackup(
 export function validateSafecalBackup(rawJson: string):
   | { ok: true; payload: SafecalBackupPayload; counts: BackupSummaryCounts }
   | { ok: false; error: string } {
-  const trimmed = rawJson.trim();
-  if (!trimmed) {
-    return { ok: false, error: 'Backup content is empty.' };
-  }
-
-  if (trimmed.length > MAX_BACKUP_BYTES) {
+  if (rawJson.length > MAX_BACKUP_BYTES) {
     return {
       ok: false,
       error: `Backup file exceeds the ${Math.round(MAX_BACKUP_BYTES / (1024 * 1024))} MB safety limit.`,
     };
+  }
+
+  const trimmed = rawJson.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Backup content is empty.' };
   }
 
   let parsedRaw: unknown;

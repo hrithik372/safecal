@@ -174,7 +174,7 @@ export interface ActionListRowProps {
 /**
  * Unified row pattern for calendar events, checklist items, guides, and settings links.
  */
-export function ActionListRow({
+export const ActionListRow = React.memo(function ActionListRow({
   title,
   subtitle,
   accentColor,
@@ -267,7 +267,7 @@ export function ActionListRow({
       </Pressable>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

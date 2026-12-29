@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { SafecalProvider } from '@/store/SafecalStore';
 import { I18nProvider } from '@/i18n/I18nProvider';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 
 function routeFromDeepLink(uri: string): void {
   if (uri.startsWith('safecal://event/')) {
@@ -113,13 +114,15 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
-        <SafecalProvider>
-          <I18nProvider>
-            <RootNavigator />
-          </I18nProvider>
-        </SafecalProvider>
-      </ThemeProvider>
+      <AppErrorBoundary>
+        <ThemeProvider>
+          <SafecalProvider>
+            <I18nProvider>
+              <RootNavigator />
+            </I18nProvider>
+          </SafecalProvider>
+        </ThemeProvider>
+      </AppErrorBoundary>
     </SafeAreaProvider>
   );
 }

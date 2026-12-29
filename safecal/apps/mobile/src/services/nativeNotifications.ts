@@ -16,18 +16,21 @@ export const NOTIFICATION_CHANNELS = {
 } as const;
 
 let handlerConfigured = false;
+let latestSoundEnabled = true;
 
 /**
- * Safely configures foreground presentation behavior once on app boot.
+ * Safely configures foreground presentation behavior once on app boot and
+ * keeps sound preference synchronized dynamically without re-registering.
  */
 export function configureNotificationHandler(soundEnabled = true): void {
+  latestSoundEnabled = soundEnabled;
   if (handlerConfigured || Platform.OS === 'web') return;
   try {
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
         shouldShowBanner: true,
         shouldShowList: true,
-        shouldPlaySound: soundEnabled,
+        shouldPlaySound: latestSoundEnabled,
         shouldSetBadge: true,
       }),
     });

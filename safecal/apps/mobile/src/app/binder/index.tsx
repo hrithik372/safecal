@@ -65,17 +65,35 @@ export default function EmergencyBinderScreen() {
   };
 
   const binderData = useMemo(() => {
+    // Group tasks in O(n) instead of filtering per checklist (O(c * n))
+    const tasksByChecklist = new Map<string, typeof checklistTasks>();
+    for (const task of checklistTasks) {
+      const bucket = tasksByChecklist.get(task.checklistId);
+      if (bucket) {
+        bucket.push(task);
+      } else {
+        tasksByChecklist.set(task.checklistId, [task]);
+      }
+    }
+
     const checklistSummaries = checklists.map((cl) => {
-      const tasks = checklistTasks.filter((t) => t.checklistId === cl.id);
+      const tasks = tasksByChecklist.get(cl.id) ?? [];
+      let completedCount = 0;
+      const pendingCriticalTitles: string[] = [];
+      for (const t of tasks) {
+        if (t.isCompleted) {
+          completedCount += 1;
+        } else if (t.priority === 'critical' || t.priority === 'high') {
+          pendingCriticalTitles.push(t.title);
+        }
+      }
       return {
         id: cl.id,
         title: cl.title,
         phase: cl.phase,
-        completedCount: tasks.filter((t) => t.isCompleted).length,
+        completedCount,
         totalCount: tasks.length,
-        pendingCriticalTitles: tasks
-          .filter((t) => !t.isCompleted && (t.priority === 'critical' || t.priority === 'high'))
-          .map((t) => t.title),
+        pendingCriticalTitles,
       };
     });
 

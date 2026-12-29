@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -48,6 +48,39 @@ function formatElapsed(ms: number): string {
   const s = String(totalSec % 60).padStart(2, '0');
   return `T+${h}:${m}:${s}`;
 }
+
+/**
+ * Isolated 1 Hz timer leaf so the surrounding Active Incident Mode tree never
+ * re-renders every second (preserves battery and touch responsiveness).
+ */
+const ElapsedIncidentTimer = React.memo(function ElapsedIncidentTimer({
+  startMs,
+  resolvedAtUtc,
+  color,
+}: {
+  startMs: number;
+  resolvedAtUtc: number | null;
+  color: string;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (resolvedAtUtc !== null) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [resolvedAtUtc]);
+
+  const elapsed = formatElapsed((resolvedAtUtc ?? nowMs) - startMs);
+  return (
+    <Text
+      maxFontSizeMultiplier={1.4}
+      accessibilityLiveRegion="none"
+      style={[TYPOGRAPHY.timer, TABULAR_NUMS, { color }]}
+    >
+      {elapsed}
+    </Text>
+  );
+});
 
 function formatLocalDateTimeInput(ms: number): string {
   const d = new Date(ms);
@@ -122,7 +155,6 @@ export default function IncidentModeScreen() {
     [incidentActions, incidentId],
   );
 
-  const [nowMs, setNowMs] = useState(Date.now());
   const [showEditModal, setShowEditModal] = useState(false);
   const [showAddStepModal, setShowAddStepModal] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -136,12 +168,7 @@ export default function IncidentModeScreen() {
   const [stepNote, setStepNote] = useState('');
   const [stepError, setStepError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const t = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  const promptExit = () => {
+  const promptExit = useCallback(() => {
     if (!incident) {
       router.replace('/(tabs)');
       return;
@@ -173,7 +200,7 @@ export default function IncidentModeScreen() {
         },
       ],
     );
-  };
+  }, [incident, pauseIncident, resolveIncident]);
 
   const confirmEndIncident = () => {
     if (!incident) return;
@@ -200,7 +227,7 @@ export default function IncidentModeScreen() {
       return true;
     });
     return () => sub.remove();
-  });
+  }, [promptExit]);
 
   if (!incident) {
     return (
@@ -235,7 +262,6 @@ export default function IncidentModeScreen() {
   const doneCount = actions.filter((a) => a.state === 'done').length;
 
   const anchorStart = incident.startedAtUtc ?? incident.anchorTimeUtc;
-  const elapsed = formatElapsed((incident.resolvedAtUtc ?? nowMs) - anchorStart);
   const quickContacts = favoriteContacts.length > 0 ? favoriteContacts.slice(0, 3) : contacts.slice(0, 3);
 
   const openEdit = () => {
@@ -320,12 +346,11 @@ export default function IncidentModeScreen() {
           >
             {incident.title}
           </Text>
-          <Text
-            maxFontSizeMultiplier={1.4}
-            style={[TYPOGRAPHY.timer, TABULAR_NUMS, { color: incidentPalette.textPrimary }]}
-          >
-            {elapsed}
-          </Text>
+          <ElapsedIncidentTimer
+            startMs={anchorStart}
+            resolvedAtUtc={incident.resolvedAtUtc}
+            color={incidentPalette.textPrimary}
+          />
         </View>
         <IconButton
           icon="edit"

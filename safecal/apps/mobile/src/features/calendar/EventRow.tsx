@@ -7,7 +7,7 @@ import { MAX_FONT_SCALE, OPACITY, RADIUS, SPACE, TOUCH_TARGET, TYPOGRAPHY } from
 import { formatEventTimeRange } from './calendarUtils';
 import { getCategoryMeta } from './categories';
 
-export function EmergencyEventRow({
+export const EmergencyEventRow = React.memo(function EmergencyEventRow({
   event,
   startAtUtc = event.startAtUtc,
   endAtUtc = event.endAtUtc,
@@ -138,7 +138,7 @@ export function EmergencyEventRow({
       </Pressable>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {
